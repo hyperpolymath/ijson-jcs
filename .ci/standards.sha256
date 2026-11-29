@@ -1,6 +1,6 @@
 180b9a8b8986c97c323a1395a697dea0a957dc08c96914ca64ba1d00471a03b3  1-formats/deed/spec/abnf/deed.abnf
 bd276e4046066926bdfb65f474271e2ddba57467cc237e9e7ec56c894577b04d  1-formats/deed/tools/deed_lint.js
-bd01cf4ea5d1e4b8c06738c10d07cc6bff124cc74b26d2c72341a5d623e12920  1-formats/k9/spec/K9-CONTRACT-SPEC.adoc
+8a0e2b684330b1cd681b09fdc929ed5bc5824e6abd3c721601a367509c8d277a  1-formats/k9/spec/K9-CONTRACT-SPEC.adoc
 35e887762080acd2854849499662711a5d03038d1079ab5e194df40523136f97  1-formats/k9/spec/contract/k9_contract.ncl
 bbaebacd627795e3e0c1146fc37906e99eee2c217ca035c6276b6fd77c29a10c  1-formats/k9/tools/k9-validate.sh
 5c5e4710f22dba43590454b724092377cb5d98cdc1ba691aa4ad3688c99dbe70  3-practice/JSON-POLICY.adoc

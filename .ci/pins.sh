@@ -4,7 +4,7 @@ readonly STANDARDS_REPOSITORY='metadatastician/standards'
 # Archive host used by scripts/standards/fetch.sh. Overridable so the pipeline
 # can be tested without the network (file:// or a local directory server).
 readonly STANDARDS_URL_BASE="${STANDARDS_URL_BASE:-https://codeload.github.com}"
-readonly STANDARDS_REV='84c2d1c1b040c9d7b8924532fa77e71e63d72c66'
+readonly STANDARDS_REV='15807bf4e7c1f39d1fa403627c744433352ab870'
 readonly PROVEN_REV='eca682bcd419554f6779e72969902e6faef4fd9d'
 readonly PONS_REV='51b8920f541782ceb9465ea3f0d33c96104fc1fb'
 readonly PANIC_REV='b5530834a839734d1d181bfe6edb0d43d4233cf4'

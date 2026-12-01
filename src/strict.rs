@@ -21,6 +21,7 @@
 use serde::de::{self, Deserialize, Deserializer, MapAccess, SeqAccess, Visitor};
 use serde_json::{Map, Number, Value};
 use std::fmt;
+use std::sync::OnceLock;
 
 use crate::error::ValidationError;
 use crate::ijson::{SAFE_UINT_MAX, json_pointer_encode};
@@ -123,12 +124,40 @@ impl<'de, const BINARY64: bool> Visitor<'de> for StrictVisitor<BINARY64> {
     }
 }
 
+/// Refuse to parse when serde_json was built with `arbitrary_precision`.
+///
+/// Cargo unifies features across a dependency graph, so another crate can turn
+/// that feature on for this one. serde_json then hands a non-integer or
+/// out-of-range number to `visit_map` as a one-member object keyed
+/// `$serde_json::private::Number`, which a generic visitor cannot tell from a
+/// real object with that key: `[1.5]` would canonicalise to an object and
+/// `1e400` would be accepted. The binary64 number model is this crate's
+/// contract, so every strict reader fails closed instead.
+fn require_binary64_number_model() -> Result<(), serde_json::Error> {
+    static NUMBERS_REACH_THE_VISITOR_AS_NUMBERS: OnceLock<bool> = OnceLock::new();
+    let sound = *NUMBERS_REACH_THE_VISITOR_AS_NUMBERS.get_or_init(|| {
+        let mut probe = serde_json::Deserializer::from_str("1.5");
+        StrictValue::<false>::deserialize(&mut probe)
+            .is_ok_and(|StrictValue(value)| value.is_number())
+    });
+    if sound {
+        Ok(())
+    } else {
+        Err(de::Error::custom(
+            "serde_json is built with `arbitrary_precision` (enabled elsewhere in this \
+             dependency graph); ijson-jcs strict parsing needs the binary64 number model \
+             and refuses to parse",
+        ))
+    }
+}
+
 /// Parse a complete JSON text, rejecting duplicate object keys.
 ///
 /// Returns the same `Value` `serde_json::from_str` would, except that an
 /// object containing the same key twice is an error rather than being
 /// collapsed to its last member.
 pub(crate) fn from_str_no_duplicates(input: &str) -> Result<Value, serde_json::Error> {
+    require_binary64_number_model()?;
     let mut deserializer = serde_json::Deserializer::from_str(input);
     let StrictValue(value) = StrictValue::<false>::deserialize(&mut deserializer)?;
     deserializer.end()?;
@@ -138,6 +167,7 @@ pub(crate) fn from_str_no_duplicates(input: &str) -> Result<Value, serde_json::E
 /// Parse duplicate-free JSON with every number interpreted as binary64.
 /// The caller must still validate I-JSON strings and nesting.
 pub(crate) fn from_str_binary64(input: &str) -> Result<Value, serde_json::Error> {
+    require_binary64_number_model()?;
     let mut deserializer = serde_json::Deserializer::from_str(input);
     let StrictValue(value) = StrictValue::<true>::deserialize(&mut deserializer)?;
     deserializer.end()?;

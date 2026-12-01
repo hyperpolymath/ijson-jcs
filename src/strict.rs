@@ -84,18 +84,8 @@ impl<'de, const BINARY64: bool> Visitor<'de> for StrictVisitor<BINARY64> {
         Ok(Value::String(v.to_owned()))
     }
 
-    /// Accept a JSON string (owned).
-    fn visit_string<E: de::Error>(self, v: String) -> Result<Value, E> {
-        Ok(Value::String(v))
-    }
-
     /// Accept JSON `null`.
     fn visit_unit<E: de::Error>(self) -> Result<Value, E> {
-        Ok(Value::Null)
-    }
-
-    /// Accept JSON `null` reported as an absent option.
-    fn visit_none<E: de::Error>(self) -> Result<Value, E> {
         Ok(Value::Null)
     }
 

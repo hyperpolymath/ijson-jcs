@@ -35,3 +35,16 @@ fn refusals_stay_refusals() {
         assert!(parse_jcs(bad).is_err(), "must refuse {bad:?}");
     }
 }
+
+#[test]
+fn every_value_kind_goes_through_the_binary64_visitor() {
+    // Strings, null, booleans, nesting and keys, so the binary64 instantiation
+    // of every visitor method that serde_json can reach is executed.
+    assert_eq!(canon("\"a\\u00e9\""), "\"a\u{e9}\"");
+    assert_eq!(canon("null"), "null");
+    assert_eq!(canon("[true,false,null,\"x\"]"), "[true,false,null,\"x\"]");
+    assert_eq!(
+        canon("{\"b\":[1,{\"a\":-0}],\"a\":\"\\n\"}"),
+        "{\"a\":\"\\n\",\"b\":[1,{\"a\":0}]}"
+    );
+}

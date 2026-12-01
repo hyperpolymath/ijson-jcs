@@ -41,3 +41,7 @@ all-features = true
 [[bench]]
 name = "jcs"
 harness = false
+
+[lints.rust]
+# `cfg(creusot)` is set only by the Creusot harness in verification/creusot.
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(creusot)'] }

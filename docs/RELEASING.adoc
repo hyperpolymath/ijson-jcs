@@ -33,6 +33,48 @@ commit kyq may already pin; it does not change what kyq consumes.
   are still `OPEN` (no Creusot, Verus or Kani result exists), and that tests
   are empirical evidence, not proof.
 
+== What "beta" means
+
+Owner ruling of 2026-12-01: beta needs real proofs. A *beta* is a signed tag
+`v0.1.0-beta.N` plus a GitHub pre-release. As for a preview, only the owner
+tags, signs and publishes, and nothing is published to crates.io by this gate.
+
+The preview gate lets the release notes say the proofs are `OPEN`. The beta
+gate does not.
+
+== Beta gates (all must hold on the tagged commit)
+
+. Every preview gate above, except gate 4, which gates 3 to 6 below replace.
+. No known soundness hole is open: no input for which the library or CLI
+  emits wrong canonical bytes, accepts non-I-JSON, panics, or reports a
+  wrong exit status. Each hole found has a must-fail test in the tree.
+. The proof gate passes on the tagged commit: `scripts/proofs/gate.sh`, run
+  from a prover image pinned by digest from `hyperpolymath/prover-images`,
+  never from a toolchain installed ad hoc. The gate requires a non-empty
+  production scope included by path, a true control the verifier accepts and
+  false controls it refuses by name, and writes a receipt holding the commit,
+  the image digest, the invocation and the sha256 of every input. The receipt's
+  `commit` equals the tagged commit and its `verifier` is not `stub`.
+. In `verification/PROOF-STATUS.adoc`, these rows are `PROVEN`, or `PROVEN`
+  relative to assumptions the row names, with a receipt:
+  key ordering contract and total order (J-1, J-2), string escaping (J-4),
+  member order and byte determinism (J-6, J-7), and for the reader the
+  termination variant under `MAX_DEPTH`, panic-freedom and duplicate rejection
+  before insertion. A row that is `TESTED` at beta is listed in the release
+  notes with its bounds; a row that is `OPEN` blocks the tag unless the owner
+  rules, in writing in that file, that it is out of scope for beta.
+. Every trust boundary the proofs rest on is an `ASSUMED` row naming the
+  dependency and version (serde_json, ryu-js, Rust std). The release notes
+  repeat that list. The Verus model is reported as a model: it is not a proof
+  of the shipped code and not a second independent witness (policy §1.2).
+. The release notes give the row census with its denominator, per status
+  token, and never a percentage. Engineering proofs carry no Proof Witness
+  Grade.
+
+The proof gate is not wired to a workflow yet: no Creusot or Verus image
+exists. Until one does, CI runs only the contract syntax check and the gate's
+self-test against stub verifiers, and neither is proof evidence.
+
 == Owner checklist
 
 . Merge the pending standards proposal only after its required checks have run

@@ -47,6 +47,17 @@
           name: "Clippy",
           run: "bash scripts/ci/run.sh clippy cargo clippy --locked --all-targets --all-features -- -D warnings",
         },
+        {
+          # Syntax only: Creusot's own parser reads every contract. No prover runs.
+          name: "Proof contracts parse (pearlite-syn, no verifier)",
+          run: "bash scripts/ci/run.sh contracts-parse cargo test --locked --manifest-path verification/creusot/Cargo.toml",
+        },
+        {
+          # Tests the gate's logic against stub verifiers. Not proof evidence:
+          # the real gate runs only from a digest-pinned prover image.
+          name: "Proof gate self-test (stub verifier, not evidence)",
+          run: "bash scripts/ci/run.sh proof-gate-selftest bash scripts/tests/proof-gate-test.sh",
+        },
       ],
     },
     msrv: {

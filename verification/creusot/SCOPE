@@ -1,0 +1,6 @@
+# SPDX-License-Identifier: MPL-2.0
+# Production files the Creusot harness must include by path, one per line,
+# relative to the repository root. The proof gate refuses to run when a file
+# listed here is missing or is not included by verification/creusot/src/lib.rs,
+# so the verified scope cannot silently become empty.
+src/jcs_core.rs

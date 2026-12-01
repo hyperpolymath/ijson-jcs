@@ -343,4 +343,119 @@ Receipt for what was executed (2026-12-01, this section's change):
 Census for this section: 9 obligations. `PROVEN` 0, `PROVEN-WITH-AXIOMS` 0,
 `TESTED` 3 (J-3, J-5, J-9), `ASSUMED` 0, `OPEN` 6. Assumptions: 5, all `ASSUMED`.
 
+== `src/strict.rs`, `src/ijson.rs` and `src/ijson_core.rs`: the reader
+
+Same state as the section above: *no verifier has been run*, every proof row
+is `OPEN`, no grade is claimed. This section refines the plan table for
+`parse_jcs` earlier in this file; where the two differ, this one is current.
+
+What exists:
+
+* `src/ijson_core.rs`: the noncharacter predicate and the safe-integer
+  predicates, dependency-free, with Pearlite contracts behind `cfg(creusot)`
+  and included by path in `verification/creusot`. `is_noncharacter` now uses
+  `% 0x10000` instead of `& 0xFFFF`, so the contract needs no bit-vector
+  reasoning.
+* `verification/verus/reader_model.rs`: a Verus model of the predicates, of
+  bounded traversal and of duplicate-key rejection. A model, not the
+  production code, and not a second independent witness (policy §1.2).
+
+Why the rest is not annotated in place: `StrictVisitor` implements
+`serde::de::Visitor` and is driven by `serde_json::Deserializer`, and
+`validate_value` recurses over `serde_json::Value`. Creusot needs a contract
+for that protocol and a logical model of `Value` and `Map` before any of those
+functions can carry a meaningful postcondition. Both are trust boundaries
+(A-1), so the model has to be written as `#[trusted]` specifications and
+recorded as `ASSUMED`. That work is the next action for R-3 to R-6.
+
+[cols="3,3,3,1,3",options="header"]
+|===
+|Obligation |Creusot / Pearlite scope |Verus scope |Status |Reason / evidence
+
+|R-1 `is_noncharacter` returns exactly the 66 noncharacters, terminates,
+cannot panic
+|Creusot on `src/ijson_core.rs::is_noncharacter`; Pearlite `noncharacter`,
+`noncharacter_listed`, lemma `noncharacter_matches_the_list`
+|`noncharacter`, `noncharacter_listed`, proof `noncharacter_matches_the_list`
+|`TESTED`
+|Proof not run. `noncharacters_are_the_66_listed_ones` is exhaustive over
+0..=0x20FFFF, which contains every code point, plus four larger values; 3
+planted mutants fail it.
+
+|R-2 `is_safe_i64` and `is_safe_u64` decide ±(2^53−1)
+|Creusot on both; Pearlite `safe_integer`
+|`safe_integer`, proof `safe_integer_is_below_two_to_the_53`
+|`TESTED`
+|Proof not run. Boundary test `safe_integer_boundaries` (11 values, not
+exhaustive); 2 planted mutants fail it.
+
+|R-3 Termination of `validate_value` with variant on the value, and the
+bound: a container at depth `MAX_DEPTH` (128) is refused
+|Variant and contract on `ijson::validate_value`; needs the `Value` model (A-1)
+|`accepts` with `decreases tree`; the exact-bound lemma is not written
+|`TESTED`
+|Proof not written on the production function. Tests:
+`constructed_values_are_depth_bounded_before_serialization`,
+`binary64_reader_array_nesting_boundary`.
+
+|R-4 Duplicate rejection before insertion, at any depth
+|Contract on `StrictVisitor::visit_map`: an error is returned before
+`map.insert` when `map.contains_key(&key)`; needs the `MapAccess` protocol (A-1)
+|`read_keys` and proof `read_keys_accepts_exactly_distinct`
+|`TESTED`
+|Proof not run and not written on the production function. Tests in
+`strict.rs`, `tests/binary64_reader.rs` and the duplicate-key proptests.
+
+|R-5 Panic-freedom of `parse_jcs`, `parse_json`, the visitor and
+`validate_value`
+|Creusot on those entry points, relative to A-1
+|Not modelled
+|`OPEN`
+|Not run. `check_integer_tokens` indexes `bytes[i]` under the precondition
+that the text already parsed; the precondition holds at its two call sites but
+is not stated as a contract. Option: make the scan total by bounds-checking,
+which removes the precondition.
+
+|R-6 Accepted language is the JSON grammar restricted to I-JSON and finite
+binary64
+|Contract on `parse_jcs` against a grammar model
+|Grammar model, not written
+|`OPEN`
+|Not started. The grammar is serde_json's (A-1).
+
+|R-7 Under a build where another crate enables `serde_json/arbitrary_precision`
+the strict readers refuse to parse
+|None: a property of the dependency graph, not of this code alone
+|None
+|`TESTED`
+|`tests/feature_unification.rs`, run in both configurations (pull request
+50). Without that change the readers emit a number as an object.
+|===
+
+Trust boundary added by this section:
+
+[cols="1,4,1",options="header"]
+|===
+|Id |Assumption |Status
+|A-6 |serde 1.x `Visitor`, `MapAccess` and `SeqAccess` protocol as driven by
+serde_json 1.x: `deserialize_any` calls exactly one `visit_*`; `next_key`
+yields each member name once, in order, with escapes decoded; the recursion
+limit refuses the 128th nested container; `end()` refuses trailing text |`ASSUMED`
+|A-7 |serde_json is built without `arbitrary_precision` (checked at run time,
+see R-7) |`ASSUMED`
+|===
+
+Receipt for what was executed (2026-12-01): `cargo test --locked --lib
+ijson_core` (2 tests pass; 5 planted mutants each fail one), `cargo test
+--manifest-path verification/creusot/Cargo.toml` (pearlite-syn 0.15.0 parses
+7 contract terms in `src/ijson_core.rs` and 6 in `controls.rs`), rustc 1.99.1.
+No Creusot, Why3, Verus, Kani, Z3 or CVC5 was run.
+
+Census for this section: 7 obligations. `PROVEN` 0, `PROVEN-WITH-AXIOMS` 0,
+`TESTED` 5 (R-1, R-2, R-3, R-4, R-7), `ASSUMED` 0, `OPEN` 2 (R-5, R-6).
+Assumptions: 2, both `ASSUMED`.
+
+Whole ledger, the two sections J and R: 16 obligations. `PROVEN` 0,
+`PROVEN-WITH-AXIOMS` 0, `TESTED` 8, `ASSUMED` 0, `OPEN` 8. Assumptions: 7.
+
 Canonical policy: metadatastician/standards `3-practice/PROOF-POLICY.adoc`.

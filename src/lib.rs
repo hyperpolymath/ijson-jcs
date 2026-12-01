@@ -68,6 +68,7 @@
 
 mod error;
 mod ijson;
+mod ijson_core;
 mod jcs;
 mod jcs_core;
 mod jsonld;

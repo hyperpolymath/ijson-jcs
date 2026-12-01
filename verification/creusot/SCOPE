@@ -4,3 +4,4 @@
 # listed here is missing or is not included by verification/creusot/src/lib.rs,
 # so the verified scope cannot silently become empty.
 src/jcs_core.rs
+src/ijson_core.rs

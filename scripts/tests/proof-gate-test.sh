@@ -16,7 +16,7 @@ fail=0
 fixture() {
   local dir=$work/$1
   mkdir -p "$dir/src" "$dir/verification"
-  cp src/jcs_core.rs "$dir/src/"
+  cp src/jcs_core.rs src/ijson_core.rs "$dir/src/"
   cp -r verification/creusot "$dir/verification/"
   rm -rf "$dir/verification/creusot/target"
   git -C "$dir" init -q
@@ -34,7 +34,7 @@ stub() {
   chmod +x "$path"
   echo "$path"
 }
-honest=$(stub honest 'if [[ $1 == false ]]; then echo "error: false_control_ordering: goal not proved"; echo "error: false_control_literal: goal not proved"; exit 1; fi')
+honest=$(stub honest 'if [[ $1 == false ]]; then echo "error: false_control_ordering: goal not proved"; echo "error: false_control_literal: goal not proved"; echo "error: false_control_noncharacter: goal not proved"; exit 1; fi')
 accepts_all=$(stub accepts-all 'exit 0')
 refuses_all=$(stub refuses-all 'echo "error: toolchain missing"; exit 1')
 wrong_reason=$(stub wrong-reason 'if [[ $1 == false ]]; then echo "error: could not compile"; exit 1; fi')
@@ -71,7 +71,7 @@ receipt=$work/honest/target/receipt.json
 commit=$(git -C "$work/honest" rev-parse HEAD)
 digest=$(sha256sum "$work/honest/src/jcs_core.rs" | cut -d' ' -f1)
 for want in "\"commit\":\"$commit\"" "\"src/jcs_core.rs\":\"$digest\"" '"verifier":"stub"' \
-  '"false_refused":["false_control_ordering","false_control_literal"]'; do
+  '"false_refused":["false_control_ordering","false_control_literal","false_control_noncharacter"]'; do
   grep -qF "$want" "$receipt" || { echo "FAIL receipt lacks $want" >&2; fail=1; }
 done
 

@@ -49,3 +49,18 @@ pub fn false_control_ordering(a: &[u8], b: &[u8]) -> Ordering {
 pub fn false_control_literal(s: &[u8], out: &mut Vec<u8>) {
     write_string_literal(s, out);
 }
+
+/// TRUE control: the production contract of `is_noncharacter`, restated.
+#[cfg_attr(creusot, check(terminates))]
+#[cfg_attr(creusot, ensures(result == crate::ijson_core::noncharacter(code_point@)))]
+pub fn true_control_noncharacter(code_point: u32) -> bool {
+    crate::ijson_core::is_noncharacter(code_point)
+}
+
+/// FALSE control: claims U+FFFE is the only noncharacter. Must be refused.
+#[cfg(feature = "false-control")]
+#[cfg_attr(creusot, check(terminates))]
+#[cfg_attr(creusot, ensures(result == (code_point@ == 0xFFFE)))]
+pub fn false_control_noncharacter(code_point: u32) -> bool {
+    crate::ijson_core::is_noncharacter(code_point)
+}

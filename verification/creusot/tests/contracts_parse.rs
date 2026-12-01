@@ -89,7 +89,11 @@ fn contracts_in(relative: &str) -> Contracts {
 /// `verification/PROOF-STATUS.adoc`, so a contract cannot vanish unnoticed.
 #[test]
 fn every_contract_is_well_formed_pearlite() {
-    for (file, expected) in [("../../src/jcs_core.rs", 33), ("src/controls.rs", 4)] {
+    for (file, expected) in [
+        ("../../src/jcs_core.rs", 33),
+        ("../../src/ijson_core.rs", 7),
+        ("src/controls.rs", 6),
+    ] {
         let contracts = contracts_in(file);
         assert!(
             contracts.failures.is_empty(),

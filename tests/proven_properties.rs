@@ -286,6 +286,7 @@ proptest! {
             CanonicalizationError::StringEncodingError(path.clone()),
             CanonicalizationError::CyclicReference,
             CanonicalizationError::BufferError,
+            CanonicalizationError::MemberOrder,
         ] {
             prop_assert!(!other.is_validation_error());
             prop_assert!(!other.to_string().is_empty());

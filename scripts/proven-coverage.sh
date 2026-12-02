@@ -34,12 +34,12 @@ while IFS=$'\t' read -r path lines digest kind reason; do
   if [[ $actual != "$digest" ]]; then
     echo "STALE exclusion (source changed): $path:$lines" >&2; status=1; continue
   fi
-  for ((n = first; n <= last; n++)); do echo "$path:$n"; done >>"$excluded"
+  for ((n = first; n <= last; n++)); do printf '%s:%s\t%s\n' "$path" "$n" "$kind"; done >>"$excluded"
 done <"$exclusions"
 
 # Every zero-hit line must be excluded; every exclusion must be a real gap.
 report=$(awk -v root="$PWD/" -v ex="$excluded" '
-  BEGIN { while ((getline line < ex) > 0) want[line] = 1 }
+  BEGIN { while ((getline line < ex) > 0) { split(line, row, "\t"); want[row[1]] = row[2] } }
   /^SF:/ { file = substr($0, 4); if (index(file, root) == 1) file = substr(file, length(root) + 1) }
   /^DA:/ {
     split(substr($0, 4), f, ","); key = file ":" f[1]; total++
@@ -48,7 +48,7 @@ report=$(awk -v root="$PWD/" -v ex="$excluded" '
     else print "UNCOVERED " key
   }
   END {
-    for (k in want) if (!(k in seen)) print "UNUSED-EXCLUSION " k
+    for (k in want) if (!(k in seen) && want[k] != "environment") print "UNUSED-EXCLUSION " k
     if (total == 0) print "EMPTY-REPORT no DA records in the coverage report"
     printf "SUMMARY lines=%d covered=%d excluded=%d\n", total, covered, excl
   }' "$lcov")

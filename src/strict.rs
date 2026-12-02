@@ -177,7 +177,8 @@ enum Frame<'a> {
 
 /// Refuse an integer token outside the I-JSON safe range ±(2^53−1).
 ///
-/// `input` must already have parsed as JSON. Digits inside a string are
+/// Meant for text that already parsed as JSON; on any other text it still
+/// returns without panicking. Digits inside a string are
 /// not a token. A token with `.`, `e` or `E` is a float and is accepted, as
 /// `validate_i_json` accepts floats. The error is the `UnsafeInteger` that
 /// `validate_i_json` reports, with the token as written and its path in
@@ -189,14 +190,17 @@ pub(crate) fn check_integer_tokens(input: &str) -> Result<(), ValidationError> {
     while i < bytes.len() {
         match bytes[i] {
             b'"' => {
-                // Valid JSON: an escape is `\` plus one byte that is never `"`.
+                // An escape is `\` plus one byte, so `\"` does not end the string.
+                // The scan stops at the end of the text instead of indexing past
+                // it, so this function cannot panic on any input, parsed or not.
                 let start = i;
                 i += 1;
-                while bytes[i] != b'"' {
+                while i < bytes.len() && bytes[i] != b'"' {
                     i += if bytes[i] == b'\\' { 2 } else { 1 };
                 }
                 if let Some(Frame::Object(key @ None)) = stack.last_mut() {
-                    *key = Some(&input[start..=i]);
+                    // `None` for an unterminated string, which is not valid JSON.
+                    *key = input.get(start..=i);
                 }
             }
             b'-' | b'0'..=b'9' => {
@@ -298,5 +302,43 @@ mod tests {
         let err = check_integer_tokens(input).unwrap_err();
         assert_eq!(err.path(), "ab\"/0");
         assert!(check_integer_tokens("{\"a\": [ {}, [], \"x,]\", {\"k\": 1}]}").is_ok());
+    }
+
+    /// The scan is total: it returns on every input, including text that is
+    /// not JSON, and never indexes past the end. Before the bounds check an
+    /// unterminated string (`"abc`) panicked with an out-of-range index.
+    #[test]
+    fn integer_token_scan_never_panics() {
+        for input in ["\"", "\"abc", "\"abc\\", "{\"k", "[1,\"", "{\"a\":\"\\\""] {
+            let _ = check_integer_tokens(input);
+        }
+        // Every string of up to five symbols over the characters the scan
+        // treats specially, plus a multi-byte character: 66,430 inputs.
+        let alphabet = ['"', '\\', '[', '{', ']', ',', '-', '1', 'é'];
+        let mut inputs = vec![String::new()];
+        let mut checked = 0usize;
+        for _ in 0..5 {
+            let mut longer = Vec::with_capacity(inputs.len() * alphabet.len());
+            for prefix in &inputs {
+                for symbol in alphabet {
+                    let mut next = prefix.clone();
+                    next.push(symbol);
+                    let _ = check_integer_tokens(&next);
+                    checked += 1;
+                    longer.push(next);
+                }
+            }
+            inputs = longer;
+        }
+        assert_eq!(checked, 9 + 81 + 729 + 6561 + 59049);
+    }
+
+    /// On text that parsed, the bounds check changes nothing: an unsafe
+    /// integer after strings with escapes is still found, with its path.
+    #[test]
+    fn integer_token_scan_unchanged_on_valid_json() {
+        let err = check_integer_tokens(r#"{"a\"b":"x\\","c":[1,9007199254740992]}"#).unwrap_err();
+        assert_eq!(err.path(), "c/1");
+        assert!(check_integer_tokens(r#"{"a\"b":"x\\","c":[1,9007199254740991]}"#).is_ok());
     }
 }

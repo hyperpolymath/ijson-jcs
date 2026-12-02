@@ -90,7 +90,7 @@ fn contracts_in(relative: &str) -> Contracts {
 #[test]
 fn every_contract_is_well_formed_pearlite() {
     for (file, expected) in [
-        ("../../src/jcs_core.rs", 33),
+        ("../../src/jcs_core.rs", 37),
         ("../../src/ijson_core.rs", 7),
         ("src/controls.rs", 6),
     ] {

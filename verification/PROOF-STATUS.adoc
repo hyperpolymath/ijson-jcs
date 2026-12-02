@@ -282,13 +282,19 @@ The domain is complete for one character; longer strings follow from the
 writer being per byte, which is J-4.
 
 |J-6 Members are written in strictly increasing `key_less` order
-|Not annotated: `write_object_jcs` works on `serde_json::Map` and calls
-`slice::sort_by`
+|Creusot on `src/jcs_core.rs::strictly_increasing`: when it returns `true`,
+every adjacent pair of keys is in `key_less` order. `write_object_jcs` sorts
+with `slice::sort_by`, then refuses with `CanonicalizationError::MemberOrder`
+unless that check passes (owner ruling of 2026-12-01). The three lines of
+`write_object_jcs` that call the check and write in slice order are not in
+Creusot's scope (they handle `serde_json::Map`) and are read, not proved
 |V-5, not written
 |`OPEN`
-|creusot-std 0.15.0 has no contract for `sort_by`. Rests on J-2 and on
-A-3. Option put to the owner: check the order after sorting (a proved linear
-scan) instead of trusting the sort.
+|Not run. The order no longer rests on the sort: A-3 now covers only that the
+sorted slice is a permutation of the map's members. `TESTED` evidence:
+`strictly_increasing_refuses_disorder_and_repeats`,
+`test_member_order_is_certified_not_trusted` (must-fail controls, 9 cases); 2
+planted mutants of the check fail the tests.
 
 |J-7 Byte determinism: `to_jcs` output depends only on the value, not on
 map iteration order
@@ -324,8 +330,8 @@ Trust boundaries for this section (policy §1.1):
 once), `Number::as_i64`, `as_u64`, `as_f64`; and its tokenizer for the reader |`ASSUMED`
 |A-2 |ryu-js 1.0.x `Buffer::format_finite` returns ECMAScript
 `Number::toString` for every finite double |`ASSUMED`
-|A-3 |Rust std `slice::sort_by` returns a permutation ordered by the
-comparator when the comparator is a total order |`ASSUMED`
+|A-3 |Rust std `slice::sort_by` returns a permutation of its input (the order is
+checked afterwards, see J-6) |`ASSUMED`
 |A-4 |Rust std `i64::to_string` is the decimal numeral |`ASSUMED`
 |A-5 |A Rust `str` is well-formed UTF-8 (language invariant) |`ASSUMED`
 |===
@@ -333,7 +339,7 @@ comparator when the comparator is a total order |`ASSUMED`
 Receipt for what was executed (2026-12-01, this section's change):
 
 * `cargo test --manifest-path verification/creusot/Cargo.toml`: pearlite-syn
-  0.15.0 parses all 33 contract terms in `src/jcs_core.rs` and all 4 in
+  0.15.0 parses all 37 contract terms in `src/jcs_core.rs` and all 4 in
   `verification/creusot/src/controls.rs`; three malformed terms are refused.
   This is a syntax check. It does not type-check the contracts.
 * `cargo test --locked --lib jcs_core`: 6 differential tests pass; 5 planted

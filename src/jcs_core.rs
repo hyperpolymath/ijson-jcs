@@ -79,6 +79,31 @@ pub(crate) fn cmp_utf16(a: &[u8], b: &[u8]) -> Ordering {
     a.len().cmp(&b.len())
 }
 
+/// Whether the keys of `members` are strictly increasing in UTF-16 order.
+///
+/// This is the check that makes member order a proved property instead of a
+/// trusted one: the caller sorts with the standard library, then refuses to
+/// write unless this returns `true`. Strictly increasing also means no key
+/// occurs twice.
+#[cfg_attr(creusot, check(terminates))]
+#[cfg_attr(creusot, ensures(result ==> forall<i> 0 < i && i < members@.len()
+    ==> key_less((members@[i - 1].0)@, (members@[i].0)@)))]
+pub(crate) fn strictly_increasing<V>(members: &[(&[u8], V)]) -> bool {
+    let mut i = 1;
+    #[cfg_attr(creusot, variant(members@.len() - i@))]
+    #[cfg_attr(creusot, invariant(1 <= i@))]
+    #[cfg_attr(creusot, invariant(forall<j> 0 < j && j < i@ && j < members@.len()
+        ==> key_less((members@[j - 1].0)@, (members@[j].0)@)))]
+    while i < members.len() {
+        match cmp_utf16(members[i - 1].0, members[i].0) {
+            Ordering::Less => {}
+            _ => return false,
+        }
+        i += 1;
+    }
+    true
+}
+
 // ---------------------------------------------------------------------------
 // String escaping (RFC 8785 §3.2.2.2)
 // ---------------------------------------------------------------------------
@@ -459,6 +484,34 @@ mod tests {
                     "{a:?} vs {b:?}"
                 );
             }
+        }
+    }
+
+    /// The order check accepts exactly the strictly increasing sequences:
+    /// it refuses a swap, a repeat, and a UTF-8-ordered pair that is out of
+    /// UTF-16 order.
+    #[test]
+    fn strictly_increasing_refuses_disorder_and_repeats() {
+        let members = |keys: &[&'static str]| -> Vec<(&'static [u8], ())> {
+            keys.iter().map(|key| (key.as_bytes(), ())).collect()
+        };
+        for sorted in [
+            &[][..],
+            &["a"],
+            &["", "a", "ab", "b"],
+            &["a", "\u{10000}", "\u{ffe0}"],
+        ] {
+            assert!(strictly_increasing(&members(sorted)), "{sorted:?}");
+        }
+        for unsorted in [
+            &["b", "a"][..],
+            &["a", "a"],
+            &["a", "c", "b"],
+            &["ab", "a"],
+            // Sorted as UTF-8 bytes, but not as UTF-16 code units.
+            &["\u{ffe0}", "\u{10000}"],
+        ] {
+            assert!(!strictly_increasing(&members(unsorted)), "{unsorted:?}");
         }
     }
 

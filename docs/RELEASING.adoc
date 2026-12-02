@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // SPDX-FileCopyrightText: 2026 Hyperpolymath Estate
 = Releasing ijson-jcs
-:revdate: 2026-11-30
+:revdate: 2026-12-02
 
 Owner ruling of 2026-11-30. Only the owner merges, tags, signs and publishes.
 
@@ -55,14 +55,15 @@ gate does not.
   false controls it refuses by name, and writes a receipt holding the commit,
   the image digest, the invocation and the sha256 of every input. The receipt's
   `commit` equals the tagged commit and its `verifier` is not `stub`.
-. In `verification/PROOF-STATUS.adoc`, these rows are `PROVEN`, or `PROVEN`
-  relative to assumptions the row names, with a receipt:
-  key ordering contract and total order (J-1, J-2), string escaping (J-4),
-  member order and byte determinism (J-6, J-7), and for the reader the
-  termination variant under `MAX_DEPTH`, panic-freedom and duplicate rejection
-  before insertion. A row that is `TESTED` at beta is listed in the release
-  notes with its bounds; a row that is `OPEN` blocks the tag unless the owner
-  rules, in writing in that file, that it is out of scope for beta.
+. Owner ruling of 2026-12-02 (the strictest option): in
+  `verification/PROOF-STATUS.adoc` every obligation is `PROVEN`, with a
+  receipt, or `PROVEN` relative to `ASSUMED` boundaries the row names. No
+  obligation is `TESTED` or `OPEN` at a beta tag, and there is no
+  out-of-scope exception. `ASSUMED` is allowed only for a genuine third-party
+  trust boundary, and each `ASSUMED` row names its boundary specification:
+  the trusted contract, and the dependency and version it describes (policy
+  §1.1). A row never moves from `TESTED` or `OPEN` to `ASSUMED` in order to
+  pass this gate; first-party behaviour is proved or the tag waits.
 . Every trust boundary the proofs rest on is an `ASSUMED` row naming the
   dependency and version (serde_json, ryu-js, Rust std). The release notes
   repeat that list. The Verus model is reported as a model: it is not a proof

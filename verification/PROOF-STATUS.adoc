@@ -1,11 +1,22 @@
 // SPDX-License-Identifier: CC-BY-SA-4.0
 = ijson-jcs proof scopes
-:revdate: 2026-11-16
+:revdate: 2026-12-01
 
 First-party Rust uses Creusot for implementation verification, Pearlite for
-contracts and ghost specifications, and complementary Verus models. No proof
-receipt for this repository is claimed by this ledger. Every scope below is
-OPEN; tests, compilation and imported kyq proofs do not discharge these goals.
+contracts and ghost specifications, and complementary Verus models. Pearlite
+is Creusot's specification language, not a third verifier, and a Verus model
+is not a second independent witness (policy §1.2). No proof receipt for this
+repository is claimed by this ledger: no Creusot, Verus or Kani run exists.
+Rows are `OPEN`, `TESTED` or `ASSUMED`; none is `PROVEN`. Tests, compilation,
+the contract syntax check and imported kyq proofs do not discharge these goals.
+Engineering proofs are not graded on the Proof Witness ladder (policy §8.1).
+
+Owner ruling of 2026-12-01: the target is beta with real proofs, and provers
+run from the estate's digest-pinned `hyperpolymath/prover-images`, not from
+toolchains installed in a session. That repository has Agda and Lean images
+only (read at commit `c972dc9`), so no Creusot or Verus obligation has been
+run. The beta gate is in `docs/RELEASING.adoc`; the gate script is
+`scripts/proofs/gate.sh`.
 
 [cols="2,4,4",options="header"]
 |===
@@ -159,10 +170,177 @@ integer tokens outside ±(2^53−1), `parse_jcs` does not
 Only `cargo build`, `cargo test`, `cargo clippy` and `cargo fmt --check` were
 run, and they produce `TESTED` evidence at most.
 
+State on 2026-12-01: unchanged. No Creusot, Why3, Verus, Kani, Z3 or CVC5 was
+run, by ruling (see the top of this file) and because no pinned image exists.
+What did run, and what it is worth:
+
+[cols="3,2,3",options="header"]
+|===
+|Check |Tool and version |What it shows
+|Contract syntax (`verification/creusot/tests/contracts_parse.rs`)
+|pearlite-syn 0.15.0, rustc 1.99.1
+|The contracts are well-formed Pearlite. Not type-checked; proves nothing.
+|Proof gate self-test (`scripts/tests/proof-gate-test.sh`)
+|bash, stub verifiers
+|The gate passes on an honest verifier and fails in 10 planted cases
+(accepted false control, refused true control, refusal for another reason,
+one false control not refused, unpinned or missing image, empty scope, scope
+not included, dirty inputs, no false control). Not proof evidence.
+|===
+
+Kani, restated for the whole repository: `src/lib.rs` and
+`src/bin/ijson-jcs.rs` both carry `#![forbid(unsafe_code)]`, and there is no
+FFI, so no `unsafe` or FFI seam exists and Kani has no required scope here.
+
 Kani: the crate has `#![forbid(unsafe_code)]` and no FFI in the library, so
 there is no seam of the kind policy §4.1 reserves for Kani, and it is not
 applicable to `parse_jcs`. A bounded Kani harness on the byte scan in
 `check_integer_tokens` (indexing after a valid-JSON precondition) is possible
 later and would be `TESTED` with stated unwinding bounds.
+
+== `src/jcs.rs` and `src/jcs_core.rs`: canonical output
+
+Owner ruling of 2026-12-01: beta needs real proofs. This section is the
+ledger for the canonical writer. *No verifier has been run.* The owner ruled
+that provers run from the estate's pinned `hyperpolymath/prover-images`, which
+has no Creusot or Verus image yet, so every proof row is `OPEN`. Engineering
+proofs are not PWG-graded (policy §8.1); no grade is claimed.
+
+What exists:
+
+* `src/jcs_core.rs`: first-party key ordering (`cmp_utf16`) and string
+  escaping (`write_string_literal`) over UTF-8 bytes. They replace
+  `str::encode_utf16().cmp()` and `serde_json::to_string`, so both properties
+  can be proved on shipped code and neither rests on a dependency.
+* Pearlite contracts on those functions, behind `cfg(creusot)`, written
+  against creusot-std 0.15.0.
+* `verification/creusot`: a harness crate that includes `src/jcs_core.rs` by
+  path, with two true controls and two false controls
+  (`src/controls.rs`, feature `false-control`).
+* `verification/verus/jcs_model.rs`: a Verus model of the same definitions.
+  It is a separately written model, so a Verus result on it is not a proof of
+  the production code, and it is not a second independent witness: one author,
+  one specification, SMT solvers on both sides (policy §1.2).
+
+Statements proved or to be proved, quoted:
+
+* *Order.* `cmp_utf16(a, b)` returns `Equal` only if `a@ == b@`, `Less` only if
+  `key_less(a@, b@)`, `Greater` only if `key_less(b@, a@)`, where `key_less` is
+  lexicographic order on bytes after the permutation `order_key` (it moves
+  `F0..=F4` below `EE` and `EF`).
+* *Escaping.* After `write_string_literal(s, out)`, `out` is its old value
+  followed by `string_literal(s@)`: a quote, each byte's `escaped_byte`, a quote.
+
+[cols="3,3,3,1,3",options="header"]
+|===
+|Obligation |Creusot / Pearlite scope |Verus scope |Status |Reason / evidence
+
+|J-1 `cmp_utf16` meets its contract, terminates and cannot panic
+|Creusot on `src/jcs_core.rs::cmp_utf16` and `utf16_order_key`; Pearlite
+`order_key`, `key_less_at`, `key_less`
+|`cmp_utf16_model` in the model (re-implementation)
+|`OPEN`
+|Not run: no Creusot or Verus image. Contracts parse (see receipt below).
+
+|J-2 `key_less` is a strict total order on byte strings (irreflexive,
+asymmetric, transitive, total)
+|Pearlite lemmas `order_key_injective`, `key_less_irreflexive`,
+`key_less_asymmetric`, `key_less_transitive`, `key_less_total`
+|Proof functions V-1a to V-1e
+|`OPEN`
+|Not run. Lemma bodies are empty on the Creusot side and may need proof
+terms once the solver is tried.
+
+|J-3 `key_less` is UTF-16 code-unit order on well-formed UTF-8 (RFC 8785 §3.2.3)
+|Not stated in Pearlite yet: creusot-std's `char::to_utf8` is opaque, so the
+statement needs a first-party model of UTF-8 and UTF-16 encoding
+|V-6, not written
+|`TESTED`
+|`jcs_core::tests`: every scalar value (1,112,064) against 29 boundary values
+in both orders, and all 1,111 strings of up to 3 characters over 10 boundary
+characters pairwise, against `encode_utf16().cmp()`. Bounded: single
+characters against a boundary set, and short strings; not all pairs of strings.
+
+|J-4 `write_string_literal` meets its contract, terminates and cannot panic
+|Creusot on `write_string_literal`, `write_escaped_byte`, `hex_digit_byte`;
+Pearlite `escaped_byte`, `unicode_escape`, `hex_digit`, `escaped_bytes`,
+`string_literal`
+|`escaped_byte`, `escaped_bytes`, `string_literal` in the model; no executable
+model of the writer
+|`OPEN`
+|Not run.
+
+|J-5 `escaped_byte` is the RFC 8785 §3.2.2.2 table
+|The Pearlite definition is the specification; agreement with the RFC is by
+reading
+|Same definition in the model (`hex_digit` is arithmetic there, by cases in
+Pearlite)
+|`TESTED`
+|`every_scalar_value_escapes_as_before`: exhaustive over all 1,112,064 scalar
+values against serde_json 1.x, which the RFC 8785 vectors already exercised.
+The domain is complete for one character; longer strings follow from the
+writer being per byte, which is J-4.
+
+|J-6 Members are written in strictly increasing `key_less` order
+|Not annotated: `write_object_jcs` works on `serde_json::Map` and calls
+`slice::sort_by`
+|V-5, not written
+|`OPEN`
+|creusot-std 0.15.0 has no contract for `sort_by`. Rests on J-2 and on
+A-3. Option put to the owner: check the order after sorting (a proved linear
+scan) instead of trusting the sort.
+
+|J-7 Byte determinism: `to_jcs` output depends only on the value, not on
+map iteration order
+|Follows from J-2 (one sorted arrangement of distinct keys), J-6 and A-1
+|V-3 (literal only), V-5 not written
+|`OPEN`
+|Not run. `TESTED` evidence: `test_insertion_order_does_not_matter`, proptests
+in `tests/proven_properties.rs` (sampled).
+
+|J-8 Idempotence: `to_jcs(parse_jcs(to_jcs(v))) == to_jcs(v)`
+|Statement over `to_jcs` and `parse_jcs`; needs A-1 and A-2
+|V-4 proves it from the round-trip hypothesis only
+|`OPEN`
+|Not run. `TESTED` evidence: canonical idempotence proptests on the strict
+input domain (sampled).
+
+|J-9 Number rendering over finite binary64
+|`write_number_jcs`: integers in ±(2^53−1) through `i64::to_string`, every
+other number through ryu-js. Nothing first-party to prove beyond the branch
+choice
+|Not modelled
+|`TESTED`
+|RFC 8785 Appendix B vectors and a proptest over random bit patterns
+(`tests/rfc8785.rs`). Rests on A-2 and A-4.
+|===
+
+Trust boundaries for this section (policy §1.1):
+
+[cols="1,4,1",options="header"]
+|===
+|Id |Assumption |Status
+|A-1 |serde_json 1.x: `Value`, `Map` (distinct keys, `keys()` yields each
+once), `Number::as_i64`, `as_u64`, `as_f64`; and its tokenizer for the reader |`ASSUMED`
+|A-2 |ryu-js 1.0.x `Buffer::format_finite` returns ECMAScript
+`Number::toString` for every finite double |`ASSUMED`
+|A-3 |Rust std `slice::sort_by` returns a permutation ordered by the
+comparator when the comparator is a total order |`ASSUMED`
+|A-4 |Rust std `i64::to_string` is the decimal numeral |`ASSUMED`
+|A-5 |A Rust `str` is well-formed UTF-8 (language invariant) |`ASSUMED`
+|===
+
+Receipt for what was executed (2026-12-01, this section's change):
+
+* `cargo test --manifest-path verification/creusot/Cargo.toml`: pearlite-syn
+  0.15.0 parses all 33 contract terms in `src/jcs_core.rs` and all 4 in
+  `verification/creusot/src/controls.rs`; three malformed terms are refused.
+  This is a syntax check. It does not type-check the contracts.
+* `cargo test --locked --lib jcs_core`: 6 differential tests pass; 5 planted
+  mutants of `src/jcs_core.rs` each fail at least one of them.
+* rustc 1.99.1. No Creusot, Why3, Verus, Z3 or CVC5 was run.
+
+Census for this section: 9 obligations. `PROVEN` 0, `PROVEN-WITH-AXIOMS` 0,
+`TESTED` 3 (J-3, J-5, J-9), `ASSUMED` 0, `OPEN` 6. Assumptions: 5, all `ASSUMED`.
 
 Canonical policy: metadatastician/standards `3-practice/PROOF-POLICY.adoc`.

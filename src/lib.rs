@@ -69,6 +69,7 @@
 mod error;
 mod ijson;
 mod jcs;
+mod jcs_core;
 mod jsonld;
 mod profile;
 mod records;

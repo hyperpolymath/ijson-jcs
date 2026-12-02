@@ -1,11 +1,22 @@
 // SPDX-License-Identifier: CC-BY-SA-4.0
 = ijson-jcs proof scopes
-:revdate: 2026-11-16
+:revdate: 2026-12-01
 
 First-party Rust uses Creusot for implementation verification, Pearlite for
-contracts and ghost specifications, and complementary Verus models. No proof
-receipt for this repository is claimed by this ledger. Every scope below is
-OPEN; tests, compilation and imported kyq proofs do not discharge these goals.
+contracts and ghost specifications, and complementary Verus models. Pearlite
+is Creusot's specification language, not a third verifier, and a Verus model
+is not a second independent witness (policy §1.2). No proof receipt for this
+repository is claimed by this ledger: no Creusot, Verus or Kani run exists.
+Rows are `OPEN`, `TESTED` or `ASSUMED`; none is `PROVEN`. Tests, compilation,
+the contract syntax check and imported kyq proofs do not discharge these goals.
+Engineering proofs are not graded on the Proof Witness ladder (policy §8.1).
+
+Owner ruling of 2026-12-01: the target is beta with real proofs, and provers
+run from the estate's digest-pinned `hyperpolymath/prover-images`, not from
+toolchains installed in a session. That repository has Agda and Lean images
+only (read at commit `c972dc9`), so no Creusot or Verus obligation has been
+run. The beta gate is in `docs/RELEASING.adoc`; the gate script is
+`scripts/proofs/gate.sh`.
 
 [cols="2,4,4",options="header"]
 |===
@@ -155,6 +166,28 @@ integer tokens outside ±(2^53−1), `parse_jcs` does not
 
 Only `cargo build`, `cargo test`, `cargo clippy` and `cargo fmt --check` were
 run, and they produce `TESTED` evidence at most.
+
+State on 2026-12-01: unchanged. No Creusot, Why3, Verus, Kani, Z3 or CVC5 was
+run, by ruling (see the top of this file) and because no pinned image exists.
+What did run, and what it is worth:
+
+[cols="3,2,3",options="header"]
+|===
+|Check |Tool and version |What it shows
+|Contract syntax (`verification/creusot/tests/contracts_parse.rs`)
+|pearlite-syn 0.15.0, rustc 1.99.1
+|The contracts are well-formed Pearlite. Not type-checked; proves nothing.
+|Proof gate self-test (`scripts/tests/proof-gate-test.sh`)
+|bash, stub verifiers
+|The gate passes on an honest verifier and fails in 10 planted cases
+(accepted false control, refused true control, refusal for another reason,
+one false control not refused, unpinned or missing image, empty scope, scope
+not included, dirty inputs, no false control). Not proof evidence.
+|===
+
+Kani, restated for the whole repository: `src/lib.rs` and
+`src/bin/ijson-jcs.rs` both carry `#![forbid(unsafe_code)]`, and there is no
+FFI, so no `unsafe` or FFI seam exists and Kani has no required scope here.
 
 Kani: the crate has `#![forbid(unsafe_code)]` and no FFI in the library, so
 there is no seam of the kind policy §4.1 reserves for Kani, and it is not

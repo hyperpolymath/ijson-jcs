@@ -5,3 +5,4 @@ Cargo.lock text eol=lf
 # Canonical receipts and sealed vectors are byte protocols, not host text.
 .ci/receipts/*.json -text
 interop/kyq/vectors/** -text
+tests/vendor/** -text

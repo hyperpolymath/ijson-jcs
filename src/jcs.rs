@@ -42,10 +42,10 @@
 // changing the canonical output for their manifest format.
 
 use serde_json::Value;
-use std::cmp::Ordering;
 
 use crate::error::CanonicalizationError;
 use crate::ijson::{self, SAFE_INT_MAX, SAFE_INT_MIN, SAFE_UINT_MAX};
+use crate::jcs_core;
 
 /// Canonicalize a JSON value to JCS format (RFC 8785)
 ///
@@ -150,16 +150,9 @@ pub(crate) fn es_number_to_string(f: f64) -> Result<String, CanonicalizationErro
     Ok(ryu_js::Buffer::new().format_finite(f).to_owned())
 }
 
-/// Write a string in JCS format
-///
-/// Uses serde_json's RFC 8259 compliant string escaping.
+/// Write a string in JCS format (RFC 8785 §3.2.2.2).
 fn write_string_jcs(s: &str, out: &mut Vec<u8>) {
-    // serde_json::to_string produces RFC 8259 compliant string escaping
-    // which matches JCS requirements for the code points we care about
-    let escaped = serde_json::to_string(s).expect("String is always serializable");
-    // The escaped string will be in quotes, but we want just the content
-    // Actually, serde_json::to_string on a string value returns the quoted string
-    out.extend_from_slice(escaped.as_bytes());
+    jcs_core::write_string_literal(s.as_bytes(), out);
 }
 
 /// Write an array in JCS format
@@ -190,9 +183,7 @@ fn write_object_jcs(
             out.push(b',');
         }
 
-        // Write the key (with quotes and escaping via serde_json)
-        let key_str = serde_json::to_string(key).expect("Key is always serializable");
-        out.extend_from_slice(key_str.as_bytes());
+        write_string_jcs(key, out);
         out.push(b':');
 
         // Write the value
@@ -208,15 +199,10 @@ fn write_object_jcs(
 /// UTF-16 code unit order of their keys."
 ///
 /// This is NOT the same as simple string comparison for non-ASCII keys.
-/// For ASCII-only keys (which is the common case), this behaves the same
-/// as lexicographic comparison.
+/// The comparison never ties on distinct keys, and the keys of one object
+/// are distinct, so the result does not depend on the sort being stable.
 fn sort_keys_utf16(keys: &mut [&String]) {
-    keys.sort_by(|a, b| utf16_code_unit_cmp(a, b));
-}
-
-/// Compare two strings by UTF-16 code unit order
-fn utf16_code_unit_cmp(a: &str, b: &str) -> Ordering {
-    a.encode_utf16().cmp(b.encode_utf16())
+    keys.sort_by(|a, b| jcs_core::cmp_utf16(a.as_bytes(), b.as_bytes()));
 }
 
 #[cfg(test)]

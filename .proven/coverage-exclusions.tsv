@@ -11,6 +11,7 @@ src/ijson.rs	221-224	afced9dbdd974f8cf35d6d3aedbcbd87996442c0cac6277c28ebd267228
 src/ijson.rs	234	28d86778615f6af47bb1bc4f40face756749768e5111f114cfa234a5060c25af	unreachable	implicit else after as_f64(): a serde_json::Number is always i64, u64 or f64
 src/jcs.rs	125-126	78794b4982c6b480eda0ee4efa87c54898f9b52aba2a31b5a38520c26e9f39ef	unreachable	u64 at or below 2^53-1 is always also an i64, so the first branch takes it
 src/jcs.rs	145	eff5313cfd9eb5a1150c6c7f8f74f8ecbdffd415cd5ed94092b960f0ce737aa3	unreachable	es_number_to_string is only called with a Number's f64, which is always finite
+src/jcs_core.rs	49	8cf9087aa9d19bdaa3e01a4606ae1ec5607e672b8b054df2dac968c5750392ff	unreachable	bytes F5..FF never occur in the UTF-8 of a Rust str, which is the only input; the branch keeps the key a permutation of all byte values (unit test order_key_is_a_permutation executes it)
 src/jsonld.rs	89-92	402488d41ddef455de57876a02b952263b009c7276aad704a0651f11073670e3	unreachable	JCS output is built from UTF-8 strings and ASCII escapes, so from_utf8 cannot fail
 src/strict.rs	229	1e7485fbef031241f6cabf64563ef6f5973ecf51e927241b2147bff185decac8	unreachable	a comma at nesting depth 0 is impossible in text that has already parsed as JSON
 src/strict.rs	136-140	99e01e0f0c65800de3bfe37613f07f5d577675b64b7bf0e91eef1127af24b764	environment	fail-closed refusal taken only when another crate unifies serde_json/arbitrary_precision into the build; tests/feature_unification.rs executes it in that configuration (CI step "Feature-unification control")

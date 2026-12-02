@@ -10,7 +10,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-counted=(--test properties --test proven_properties --test proven_vectors --test proven_mutation_kills)
+counted=(--test properties --test proven_properties --test proven_vectors --test proven_mutation_kills --test proven_binary64)
 exclusions=${PROVEN_EXCLUSIONS:-.proven/coverage-exclusions.tsv}
 lcov=${PROVEN_LCOV:-target/proven-coverage.lcov}
 

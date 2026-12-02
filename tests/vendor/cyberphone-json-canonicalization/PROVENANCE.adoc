@@ -1,0 +1,19 @@
+// SPDX-License-Identifier: Apache-2.0
+= Provenance: cyberphone/json-canonicalization test data
+
+Independent JCS implementation used for differential testing
+(`tests/differential_cyberphone.rs`). Vendored unmodified.
+
+[cols="1,3",options="header"]
+|===
+| Source repository | https://github.com/cyberphone/json-canonicalization
+| Commit | `32a48195b9b20fe67b1795e39e4509f14d860b45` (shallow clone of default branch, 2026-12-01)
+| Licence | Apache-2.0 (Copyright 2018 Anders Rundgren), file `LICENSE` here, as served by that repository
+| `input/`, `output/` | `testdata/input/*.json` and `testdata/output/*.json` at that commit (byte-compared with the clone)
+| `es6-numbers-head-5000.txt` | First 5000 lines of the release asset `es6testfile/es6testfile100m.txt.gz` (https://github.com/cyberphone/json-canonicalization/releases/download/es6testfile/es6testfile100m.txt.gz), retrieved 2026-12-01. The full 100-million-line file was not downloaded, so its checksum was not computed and the remaining lines are untested. The first lines are the file's edge cases; later lines are random doubles.
+| Integrity | `SHA256SUMS` (checked by the test, so a silent edit of a vendored file fails)
+|===
+
+These files are deliberately non-canonical JSON. They are not covered by the
+own-JSON gate, which checks only `.ci`, `interop`, `docs` and
+`tests/fixtures/standards/good`.

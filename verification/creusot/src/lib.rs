@@ -10,4 +10,7 @@ pub mod jcs_core;
 #[path = "../../../src/ijson_core.rs"]
 pub mod ijson_core;
 
+#[path = "../../../src/framing_core.rs"]
+pub mod framing_core;
+
 pub mod controls;

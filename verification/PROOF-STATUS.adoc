@@ -311,14 +311,26 @@ in `tests/proven_properties.rs` (sampled).
 |Not run. `TESTED` evidence: canonical idempotence proptests on the strict
 input domain (sampled).
 
-|J-9 Number rendering over finite binary64
+|J-9 Number rendering over finite binary64, including that the integer fast
+path gives the bytes ECMAScript `Number::toString` gives
 |`write_number_jcs`: integers in ±(2^53−1) through `i64::to_string`, every
-other number through ryu-js. Nothing first-party to prove beyond the branch
-choice
+other number through ryu-js. Owner ruling of 2026-12-02: keep the fast path
+and prove it relative to A-2 and A-4. The statement to prove: for a safe
+integer, its decimal numeral equals the ECMAScript rendering of the equal
+double. Not written yet; it needs the two boundary contracts first
 |Not modelled
 |`TESTED`
-|RFC 8785 Appendix B vectors and a proptest over random bit patterns
-(`tests/rfc8785.rs`). Rests on A-2 and A-4.
+|Fast path against the ryu-js path, same integer, byte for byte.
+`tests/integer_rendering.rs` (in the suite): exhaustive for magnitudes up to
+2^17, ±8 around every power of two and ten, 200,000 sampled. A wider run on
+2026-12-02 (scratch program, ryu-js 1.0.3, rustc 1.99.1, not committed):
+exhaustive for magnitudes up to 2^26 (134,217,729 values), ±64 around the
+same boundaries (18,448), 200,000,000 sampled with xorshift64 seed
+`0x9E3779B97F4A7C15`; all equal. The domain has about 1.8e16 values, so this
+is sampled. Speed in that run: 26.0 against 43.8 ns per value on integers
+uniform over the range, 17.3 against 53.6 on 0..100000 (one machine, one
+run). Other numbers: RFC 8785 Appendix B vectors and a proptest over random
+bit patterns (`tests/rfc8785.rs`). Rests on A-2 and A-4.
 |===
 
 Trust boundaries for this section (policy §1.1):
@@ -463,5 +475,219 @@ Assumptions: 2, both `ASSUMED`.
 
 Whole ledger, the two sections J and R: 16 obligations. `PROVEN` 0,
 `PROVEN-WITH-AXIOMS` 0, `TESTED` 8, `ASSUMED` 0, `OPEN` 8. Assumptions: 7.
+
+== `src/profile.rs`, `src/records.rs`, `src/jsonld.rs` and `src/framing_core.rs`: profiles and framing
+
+Owner ruling of 2026-12-02: beta covers every ledger surface, so these
+modules carry obligations too. *No verifier has been run.*
+
+`src/framing_core.rs` holds the two byte-level decisions these modules make,
+dependency-free and included by path in `verification/creusot`:
+`matches_canonical` (is the input the canonical bytes, optionally plus one
+line feed) and `line_end` (where the current line stops). `profile.rs` and
+`records.rs` now call them. Everything else in the three modules is
+composition over `parse_json_bytes` and `to_jcs`, which are the reader and
+writer sections above.
+
+[cols="3,3,3,1,3",options="header"]
+|===
+|Obligation |Creusot / Pearlite scope |Verus scope |Status |Reason / evidence
+
+|F-1 `matches_canonical(input, canonical, allow)` is true exactly when
+`input` is `canonical`, or `allow` holds and `input` is `canonical` followed
+by one `0x0A`
+|Creusot on `matches_canonical` and `prefix_equal`
+|Not modelled
+|`TESTED`
+|Proof not run. `matches_canonical_as_before`: all pairs of the 364 byte
+strings of length up to 5 over three bytes, both settings, against the
+previous rule; 2 planted mutants fail.
+
+|F-2 `line_end(input, start)` is the first `0x0A` at or after `start`, or
+the length
+|Creusot on `line_end`
+|Not modelled
+|`TESTED`
+|Proof not run. `line_end_is_the_first_line_feed`: every start in the same
+364 strings; `splitting_is_unchanged`: 3,280 inputs against the previous
+splitter; 2 planted mutants fail.
+
+|F-3 `classify` returns `Canonical` exactly for the bytes the profile
+defines: library = `to_jcs(v)`, estate file = `to_jcs(v)` plus one line
+feed, tolerant = either; invalid input is an error, never a verdict
+|Contract on `profile::classify`, relative to the reader and writer
+contracts and F-1. Needs `IJsonError` and `Value` in scope (A-1)
+|Not modelled
+|`TESTED`
+|Not written. Tests: `tests/profile.rs`, unit tests in `profile.rs`.
+
+|F-4 `Records::parse` yields the lines between line feeds in order, and
+fails at the first empty line with its one-based number
+|Contract on `Records::parse` using F-2. Needs `Vec<&[u8]>` and range
+indexing contracts from creusot-std
+|Not modelled
+|`TESTED`
+|Not written. Tests: `splitting_is_unchanged`, `tests/records.rs`.
+
+|F-5 `canonicalize_records` is each record's canonical bytes followed by one
+line feed, concatenated; `classify_records` is equality with that
+|Contract on both, relative to F-3 and F-4
+|Not modelled
+|`TESTED`
+|Not written. Tests: `tests/records.rs`, unit tests in `records.rs`.
+
+|F-6 `canonicalize_jsonld_document` is `canonicalize_bytes` and reads
+nothing else (no context fetch, no network)
+|Contract: result equals `canonicalize_bytes(input)`. The absence of network
+access is by inspection of one line, and `supports_rdf_dataset_canonicalization`
+is the constant `false`
+|Not modelled
+|`TESTED`
+|Not written. Tests: `tests/jsonld.rs`.
+|===
+
+Census for this section: 6 obligations. `PROVEN` 0, `PROVEN-WITH-AXIOMS` 0,
+`TESTED` 6, `ASSUMED` 0, `OPEN` 0. Under the beta gate `TESTED` blocks the
+tag exactly as `OPEN` does.
+
+== `src/bin/ijson-jcs.rs`: the command-line tool
+
+In scope for beta by the same ruling. Nothing is written yet, by agreement
+with the hub: the `std::fs` and `std::io` boundary specification is held
+until the first Creusot run shows how such contracts must be written.
+
+[cols="3,3,1,3",options="header"]
+|===
+|Obligation |Creusot / Pearlite scope |Status |Reason / next action
+
+|C-1 A read never returns more than `--max-bytes` bytes and refuses an input
+of `limit + 1` bytes or more
+|`read_bounded`, relative to `Read::take` and `read_to_end` (boundary A-8)
+|`TESTED`
+|`input_limits_are_enforced_at_the_boundary` and counted boundary tests.
+
+|C-2 The exit status is the documented function of the per-file verdicts: 0
+all canonical or fixed, 1 some not canonical and none invalid, 2 otherwise,
+including write failures and usage errors
+|`run`, `files_command`, `records_command`, `stdin_command`, `main`
+|`TESTED`
+|`tests/cli.rs`, including unwritable stdout and stderr (pull request 50).
+
+|C-3 `fix` never installs bytes the strict profile would refuse
+|`files_command`, `records_command`
+|`TESTED`
+|`fix_refuses_to_install_output_outside_the_strict_token_profile`.
+
+|C-4 Replacement is atomic absent a concurrent writer; no temporary file
+is left on any failure path; permission bits are kept
+|`atomic_replace`, relative to A-8. Not a lock: the code says so, and a
+concurrent or hostile writer is outside the statement
+|`TESTED`
+|Unix tests in `tests/cli.rs` and `tests/proven_mutation_kills.rs`.
+
+|C-5 `fix` refuses symlinks, non-regular files, read-only files and, on
+Unix, hard-linked files, before opening the target
+|`fix_permissions`, relative to A-8
+|`TESTED`
+|`fix_refuses_links_and_read_only_files_without_mutating_targets` (Unix).
+|===
+
+[cols="1,4,1",options="header"]
+|===
+|Id |Assumption |Status
+|A-8 |Rust std `fs` and `io` on the supported platforms. To be written as a
+boundary specification naming, at least: `rename` within one directory is
+atomic (POSIX; Windows semantics differ and must be stated separately);
+`create_new` is exclusive; `symlink_metadata` does not follow links; `nlink`
+on Unix; `Read::take` bounds a read; standard streams ignore `SIGPIPE` and
+report `EPIPE` as an error. Not yet written |`ASSUMED`
+|===
+
+Census for this section: 5 obligations, all `TESTED`. One assumption, `ASSUMED`,
+whose specification is not yet written.
+
+== Tests, fixtures and benchmarks: oracles, generators, evidence boundaries
+
+Owner ruling of 2026-12-02: specify, do not prove. No proof about test code
+is planned. Each line says what the oracle is, how inputs are produced and
+what a pass does and does not show.
+
+[cols="2,3,3,3",options="header"]
+|===
+|File |Oracle |Inputs |A pass shows
+
+|`tests/rfc8785.rs`
+|RFC 8785 Appendix B expected strings
+|The appendix's binary64 bit patterns, fixed
+|Agreement on those vectors only
+
+|`tests/binary64_reader.rs`
+|Round trip: `parse_jcs(to_jcs(x))` has the bits of `x`; fixed cases for
+duplicates, depth and tokens
+|Fixed cases; one proptest over `any::<u64>()` bit patterns, default case count
+|Sampled round trip; not all 2^64 patterns
+
+|`tests/integer_rendering.rs`
+|The ryu-js path for the equal double
+|Exhaustive to 2^17, boundary neighbourhoods, 200,000 from a fixed seed
+|J-9 on those values
+
+|`tests/properties.rs`
+|Self-consistency (idempotence, whitespace invariance, no panic)
+|proptest, 512 cases, generators for values and arbitrary bytes up to 4,096
+|Sampled; the file states it is not a proof
+
+|`tests/proven_properties.rs`
+|Self-consistency over every public entry point and CLI command
+|proptest with the fixed seed `support::SEED`, at least 100 cases each
+|Sampled, replayable; counted by the coverage gate
+
+|`tests/proven_vectors.rs`
+|Expected outputs pinned by SHA-256, with exit status and a required phrase
+|Fixed vectors
+|Those vectors; a re-pin must still match status and phrase
+
+|`tests/proven_mutation_kills.rs`
+|Hand-written expected values
+|Fixed cases, each naming the mutant it kills
+|That those mutants die; not mutation adequacy in general
+
+|`tests/conformance.rs`, `tests/profile.rs`, `tests/records.rs`,
+`tests/jsonld.rs`, `tests/cli.rs`
+|Hand-written expected verdicts, bytes and exit codes
+|Fixed cases; some are Unix or Linux only
+|Those cases on the platforms that run them
+
+|`tests/feature_unification.rs`
+|Invariants that hold with and without `serde_json/arbitrary_precision`
+|Fixed cases, run in both configurations
+|R-7 on those inputs
+
+|`tests/pipeline.rs`, `tests/standards_pin.rs`
+|The pinned standards revision, its contract and receipts
+|Repository files
+|Internal agreement of the pin; nothing about the library's behaviour
+
+|Unit tests in `src/jcs_core.rs`, `src/ijson_core.rs`, `src/framing_core.rs`
+|The previous implementation (differential), or the Unicode list
+|Exhaustive over stated finite domains
+|Equality with the old behaviour on those domains; the old behaviour is not
+itself proved
+
+|`tests/fixtures/ecmascript-oracle.mjs`
+|A JavaScript engine's `JSON.stringify`
+|Not read for this ledger
+|Not assessed here
+
+|`benches/jcs.rs`
+|A checksum per workload; timings are measurements
+|Four frozen workloads, 2,000 iterations, 9 repetitions
+|That the workload ran correctly. No performance claim without a baseline
+|===
+
+Whole ledger after this section: J 9, R 7, F 6, C 5: 27 obligations.
+`PROVEN` 0, `PROVEN-WITH-AXIOMS` 0, `TESTED` 19, `ASSUMED` 0, `OPEN` 8.
+Assumptions: 8, all `ASSUMED`. The plan table for `parse_jcs` earlier in this
+file predates these sections and is not counted twice.
 
 Canonical policy: metadatastician/standards `3-practice/PROOF-POLICY.adoc`.

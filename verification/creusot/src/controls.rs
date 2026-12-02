@@ -64,3 +64,19 @@ pub fn true_control_noncharacter(code_point: u32) -> bool {
 pub fn false_control_noncharacter(code_point: u32) -> bool {
     crate::ijson_core::is_noncharacter(code_point)
 }
+
+/// TRUE control: the production contract of `matches_canonical`, restated.
+#[cfg_attr(creusot, check(terminates))]
+#[cfg_attr(creusot, ensures(result == (input@ == canonical@
+    || (allow_final_lf && input@ == canonical@.snoc(0x0Au8)))))]
+pub fn true_control_framing(input: &[u8], canonical: &[u8], allow_final_lf: bool) -> bool {
+    crate::framing_core::matches_canonical(input, canonical, allow_final_lf)
+}
+
+/// FALSE control: claims a final line feed is never accepted. Must be refused.
+#[cfg(feature = "false-control")]
+#[cfg_attr(creusot, check(terminates))]
+#[cfg_attr(creusot, ensures(result == (input@ == canonical@)))]
+pub fn false_control_framing(input: &[u8], canonical: &[u8], allow_final_lf: bool) -> bool {
+    crate::framing_core::matches_canonical(input, canonical, allow_final_lf)
+}

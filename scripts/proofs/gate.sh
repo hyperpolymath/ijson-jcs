@@ -10,8 +10,8 @@
 #   3. the tracked tree is clean, so the result describes one revision;
 #   4. TRUE control: the verifier accepts the production scope and the true
 #      controls;
-#   5. FALSE control: with the `false-control` feature the verifier refuses,
-#      and its output names every false control in controls.rs.
+#   5. FALSE control: with the `false-control` feature the verifier adapter
+#      reports each false control in controls.rs as an unproved goal.
 # It then writes a receipt that binds the result to the commit and to the
 # sha256 of every input file. An accepted false control, or a refusal that
 # does not name the false controls, fails the gate.
@@ -22,12 +22,13 @@
 # scripts/tests/proof-gate-test.sh, and a stub run is not evidence.
 set -euo pipefail
 
-root=$(cd "$(dirname "$0")/../.." && pwd)
+gate=$(realpath "$0")
+root=$(cd "$(dirname "$gate")/../.." && pwd)
 harness=verification/creusot
 receipt=target/proofs/creusot-receipt.json
 image=${PROVER_IMAGE:-}
 engine=${ENGINE:-podman}
-verifier_cmd=${PROOF_VERIFIER_CMD:-cargo creusot prove}
+verifier_cmd=${PROOF_VERIFIER_CMD:-}
 stub=${PROOF_GATE_STUB:-}
 
 while (($#)); do
@@ -40,6 +41,8 @@ done
 cd "$root"
 
 fail() { echo "proof-gate: FAIL: $*" >&2; exit 1; }
+rm -f -- "$receipt"
+command -v jq >/dev/null || fail "jq is required to encode the receipt"
 
 # 1. Pinned image. A stub run names itself instead and can never be mistaken
 #    for a verifier run: the receipt records it.
@@ -49,6 +52,8 @@ if [[ -n $stub ]]; then
   echo "proof-gate: STUB verifier in use; this run is not evidence" >&2
 elif [[ ! $image =~ ^[a-z0-9][a-z0-9._/-]*(:[A-Za-z0-9._-]+)?@sha256:[0-9a-f]{64}$ ]]; then
   fail "PROVER_IMAGE must be pinned as NAME[:TAG]@sha256:<64 hex>, got '${image}'"
+elif [[ -z $verifier_cmd ]]; then
+  fail "PROOF_VERIFIER_CMD must select the prover image's diagnostic adapter"
 fi
 
 # 2. Non-empty production scope, included by path.
@@ -67,24 +72,44 @@ mapfile -t false_controls < <(sed -n 's/^pub fn \(false_control_[a-z0-9_]*\)(.*/
 grep -q '^pub fn true_control_' "$harness/src/controls.rs" || fail "no true control found"
 
 # 3. One revision.
-inputs=("${scope[@]}" "$harness/Cargo.toml" "$harness/Cargo.lock" "$harness/src/lib.rs" "$harness/src/controls.rs" "$harness/SCOPE")
+inputs=("${scope[@]}" "$harness/Cargo.toml" "$harness/Cargo.lock" "$harness/src/lib.rs" "$harness/src/controls.rs" "$harness/SCOPE" scripts/proofs/gate.sh)
 commit=$(git rev-parse HEAD) || fail "not a git checkout"
-[[ -z $(git status --porcelain -- "${inputs[@]}") ]] || fail "inputs differ from commit $commit"
+[[ -z $(git status --porcelain --untracked-files=no) ]] || fail "inputs differ from commit $commit"
+cmp -s "$gate" scripts/proofs/gate.sh || fail "running gate differs from commit $commit"
+
+snapshot=$(mktemp -d)
+trap 'rm -rf -- "$snapshot"' EXIT
+git archive "$commit" | tar -x -C "$snapshot"
+for config_dir in . verification "$harness"; do
+  for config in Cargo.toml Cargo.lock rust-toolchain rust-toolchain.toml .cargo/config .cargo/config.toml; do
+    file=${config_dir#./}/$config
+    file=${file#./}
+    if [[ -f $snapshot/$file && $file != "$harness/Cargo.toml" && $file != "$harness/Cargo.lock" ]]; then
+      inputs+=("$file")
+    fi
+  done
+done
+for file in "${inputs[@]}"; do
+  cmp -s "$file" "$snapshot/$file" || fail "input $file differs from commit $commit"
+done
 
 # Run the verifier in the harness directory. $1 is the control: true or false.
 run_verifier() {
-  local features=()
-  [[ $1 == false ]] && features=(--features false-control)
   if [[ -n $stub ]]; then
-    (cd "$harness" && "$stub" "$1")
+    (cd "$snapshot/$harness" && "$stub" "$1")
   else
-    "$engine" run --rm --network none -v "$root:/work:ro" -w "/work/$harness" "$image" \
-      sh -c "$verifier_cmd ${features[*]}"
+    git archive "$commit" | "$engine" run --rm --interactive --network none "$image" sh -ec '
+      work=$(mktemp -d)
+      tar -x -C "$work"
+      cd "$work/$1"
+      export CARGO_TARGET_DIR="$work/target"
+      export PROOF_CONTROL="$2"
+      exec sh -c "$3"
+    ' sh "$harness" "$1" "$verifier_cmd"
   fi
 }
 
 mkdir -p "$(dirname "$receipt")" target/proofs
-rm -f "$receipt"
 
 # 4. TRUE control.
 status=0
@@ -95,21 +120,25 @@ run_verifier true >target/proofs/true-control.log 2>&1 || status=$?
 status=0
 run_verifier false >target/proofs/false-control.log 2>&1 || status=$?
 ((status != 0)) || fail "verifier ACCEPTED the false controls; the check cannot fail, so it shows nothing"
+((status == 1)) || fail "false-control run failed unexpectedly (exit $status)"
 for control in "${false_controls[@]}"; do
-  grep -qF "$control" target/proofs/false-control.log \
+  grep -qxF "error: $control: goal not proved" target/proofs/false-control.log \
     || fail "verifier refused, but not because of $control"
 done
 
 # Receipt: commit, image, invocation, and the digest of every input.
-{
-  printf '{"commit":"%s","controls":{"false_refused":[' "$commit"
-  sep=
-  for control in "${false_controls[@]}"; do printf '%s"%s"' "$sep" "$control"; sep=,; done
-  printf '],"true_accepted":true},"gate":"creusot","image":"%s","inputs":{' "$image"
-  sep=
-  for file in $(printf '%s\n' "${inputs[@]}" | LC_ALL=C sort); do
-    printf '%s"%s":"%s"' "$sep" "$file" "$(sha256sum "$file" | cut -d' ' -f1)"; sep=,
-  done
-  printf '},"invocation":"%s","verifier":"%s"}' "$verifier_cmd" "$([[ -n $stub ]] && echo stub || echo creusot)"
-} >"$receipt"
+verifier=creusot
+if [[ -n $stub ]]; then verifier=stub; fi
+input_hashes=$(
+  for file in "${inputs[@]}"; do
+    digest=$(sha256sum <"$snapshot/$file")
+    jq -cn --arg file "$file" --arg digest "${digest%% *}" '{($file): $digest}'
+  done | jq -cs add
+)
+refused=$(printf '%s\n' "${false_controls[@]}" | jq -R . | jq -cs .)
+encoded=$(jq -cnS --arg commit "$commit" --arg image "$image" --arg invocation "$verifier_cmd" \
+  --arg verifier "$verifier" --argjson inputs "$input_hashes" --argjson refused "$refused" \
+  '{commit: $commit, controls: {false_refused: $refused, true_accepted: true},
+    gate: "creusot", image: $image, inputs: $inputs, invocation: $invocation, verifier: $verifier}')
+printf '%s\n' "$encoded" >"$receipt"
 echo "proof-gate: PASS at $commit with $image; receipt $receipt"

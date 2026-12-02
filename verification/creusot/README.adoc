@@ -28,3 +28,13 @@ OR Apache-2.0. No licence file in this repository was changed for either.
 `src/controls.rs` holds true controls, which the verifier must accept, and
 false controls behind the `false-control` feature, which it must refuse by
 name. A gate that only sees goals the verifier accepts shows nothing.
+
+The digest-pinned image must provide a diagnostic adapter selected through
+`PROOF_VERIFIER_CMD`. The gate extracts the committed source into writable
+container storage for each run and sets `PROOF_CONTROL` to `true` or `false`.
+The adapter enables `false-control` only for the false run. It returns 0 for
+a completed successful proof and 1 for a completed run that reports unproved
+goals. For each unproved false-control goal, it emits exactly
+`error: <function name>: goal not proved` on its own line. Infrastructure,
+compiler and solver crashes must use a different exit status. This adapter
+contract still needs validation against a real image.

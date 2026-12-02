@@ -15,3 +15,5 @@ src/jcs_core.rs	49	8cf9087aa9d19bdaa3e01a4606ae1ec5607e672b8b054df2dac968c575039
 src/jsonld.rs	89-92	402488d41ddef455de57876a02b952263b009c7276aad704a0651f11073670e3	unreachable	JCS output is built from UTF-8 strings and ASCII escapes, so from_utf8 cannot fail
 src/strict.rs	45-47	10cec3347de43875134bcc80b462ce19cbe071095b3c736c864bd4d4c98ebf0e	unreachable	Visitor::expecting is only called for a type mismatch; serde_json's deserialize_any always picks the matching visit_* method
 src/strict.rs	187	1e7485fbef031241f6cabf64563ef6f5973ecf51e927241b2147bff185decac8	unreachable	a comma at nesting depth 0 is impossible in text that has already parsed as JSON
+src/jcs.rs	209	6b6ccb1f7e6f9f0d6a4e4c6b9bee21a2e9566526c8fa098225283e6548045e30	unreachable	the post-sort order check fails only if slice::sort_by returns keys out of order; unit test test_member_order_is_certified_not_trusted executes the refusal
+src/jcs_core.rs	100	c00e5a509bf1ff69a5fa4a34e4153692519950f1dcbec7010308105f37fbce82	unreachable	reached only when sorted keys are out of order (see src/jcs.rs:209); unit test strictly_increasing_refuses_disorder_and_repeats executes it

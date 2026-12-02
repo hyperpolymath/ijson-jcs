@@ -101,7 +101,10 @@ variant remains open.
 |`OPEN`
 |Creusot not installed here, so not run. `tests/properties.rs` feeds arbitrary
 bytes to `parse_json_bytes` (Canonical) only; none reaches `parse_jcs`.
-Adding one is the `TESTED` step.
+Adding one is the `TESTED` step. Owner ruling of 2026-12-01: `check_integer_tokens`
+is bounds-checked, so it needs no "already parsed" precondition;
+`integer_token_scan_never_panics` runs it on 66,430 short strings and six
+malformed texts (`TESTED`, bounded to five symbols over nine characters).
 
 |Accepted language = JSON grammar restricted to I-JSON and finite binary64
 |Verus: model of the grammar, the I-JSON string predicate and the

@@ -40,6 +40,13 @@
           run: "bash scripts/ci/run.sh tests cargo test --locked --all-features",
         },
         {
+          # Cargo unifies features, so a downstream crate can switch serde_json to
+          # arbitrary_precision under this one. The strict readers must then
+          # refuse rather than emit the private number marker as an object.
+          name: "Feature-unification control (serde_json arbitrary_precision)",
+          run: "bash scripts/ci/run.sh feature-unification cargo test --locked --test feature_unification --features serde_json/arbitrary_precision",
+        },
+        {
           name: "Formatting",
           run: "bash scripts/ci/run.sh format cargo fmt --all -- --check",
         },

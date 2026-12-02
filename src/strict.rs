@@ -21,6 +21,7 @@
 use serde::de::{self, Deserialize, Deserializer, MapAccess, SeqAccess, Visitor};
 use serde_json::{Map, Number, Value};
 use std::fmt;
+use std::sync::OnceLock;
 
 use crate::error::ValidationError;
 use crate::ijson::{SAFE_UINT_MAX, json_pointer_encode};
@@ -83,18 +84,8 @@ impl<'de, const BINARY64: bool> Visitor<'de> for StrictVisitor<BINARY64> {
         Ok(Value::String(v.to_owned()))
     }
 
-    /// Accept a JSON string (owned).
-    fn visit_string<E: de::Error>(self, v: String) -> Result<Value, E> {
-        Ok(Value::String(v))
-    }
-
     /// Accept JSON `null`.
     fn visit_unit<E: de::Error>(self) -> Result<Value, E> {
-        Ok(Value::Null)
-    }
-
-    /// Accept JSON `null` reported as an absent option.
-    fn visit_none<E: de::Error>(self) -> Result<Value, E> {
         Ok(Value::Null)
     }
 
@@ -123,12 +114,40 @@ impl<'de, const BINARY64: bool> Visitor<'de> for StrictVisitor<BINARY64> {
     }
 }
 
+/// Refuse to parse when serde_json was built with `arbitrary_precision`.
+///
+/// Cargo unifies features across a dependency graph, so another crate can turn
+/// that feature on for this one. serde_json then hands a non-integer or
+/// out-of-range number to `visit_map` as a one-member object keyed
+/// `$serde_json::private::Number`, which a generic visitor cannot tell from a
+/// real object with that key: `[1.5]` would canonicalise to an object and
+/// `1e400` would be accepted. The binary64 number model is this crate's
+/// contract, so every strict reader fails closed instead.
+fn require_binary64_number_model() -> Result<(), serde_json::Error> {
+    static NUMBERS_REACH_THE_VISITOR_AS_NUMBERS: OnceLock<bool> = OnceLock::new();
+    let sound = *NUMBERS_REACH_THE_VISITOR_AS_NUMBERS.get_or_init(|| {
+        let mut probe = serde_json::Deserializer::from_str("1.5");
+        StrictValue::<false>::deserialize(&mut probe)
+            .is_ok_and(|StrictValue(value)| value.is_number())
+    });
+    if sound {
+        Ok(())
+    } else {
+        Err(de::Error::custom(
+            "serde_json is built with `arbitrary_precision` (enabled elsewhere in this \
+             dependency graph); ijson-jcs strict parsing needs the binary64 number model \
+             and refuses to parse",
+        ))
+    }
+}
+
 /// Parse a complete JSON text, rejecting duplicate object keys.
 ///
 /// Returns the same `Value` `serde_json::from_str` would, except that an
 /// object containing the same key twice is an error rather than being
 /// collapsed to its last member.
 pub(crate) fn from_str_no_duplicates(input: &str) -> Result<Value, serde_json::Error> {
+    require_binary64_number_model()?;
     let mut deserializer = serde_json::Deserializer::from_str(input);
     let StrictValue(value) = StrictValue::<false>::deserialize(&mut deserializer)?;
     deserializer.end()?;
@@ -138,6 +157,7 @@ pub(crate) fn from_str_no_duplicates(input: &str) -> Result<Value, serde_json::E
 /// Parse duplicate-free JSON with every number interpreted as binary64.
 /// The caller must still validate I-JSON strings and nesting.
 pub(crate) fn from_str_binary64(input: &str) -> Result<Value, serde_json::Error> {
+    require_binary64_number_model()?;
     let mut deserializer = serde_json::Deserializer::from_str(input);
     let StrictValue(value) = StrictValue::<true>::deserialize(&mut deserializer)?;
     deserializer.end()?;
@@ -157,7 +177,8 @@ enum Frame<'a> {
 
 /// Refuse an integer token outside the I-JSON safe range ±(2^53−1).
 ///
-/// `input` must already have parsed as JSON. Digits inside a string are
+/// Meant for text that already parsed as JSON; on any other text it still
+/// returns without panicking. Digits inside a string are
 /// not a token. A token with `.`, `e` or `E` is a float and is accepted, as
 /// `validate_i_json` accepts floats. The error is the `UnsafeInteger` that
 /// `validate_i_json` reports, with the token as written and its path in
@@ -169,14 +190,17 @@ pub(crate) fn check_integer_tokens(input: &str) -> Result<(), ValidationError> {
     while i < bytes.len() {
         match bytes[i] {
             b'"' => {
-                // Valid JSON: an escape is `\` plus one byte that is never `"`.
+                // An escape is `\` plus one byte, so `\"` does not end the string.
+                // The scan stops at the end of the text instead of indexing past
+                // it, so this function cannot panic on any input, parsed or not.
                 let start = i;
                 i += 1;
-                while bytes[i] != b'"' {
+                while i < bytes.len() && bytes[i] != b'"' {
                     i += if bytes[i] == b'\\' { 2 } else { 1 };
                 }
                 if let Some(Frame::Object(key @ None)) = stack.last_mut() {
-                    *key = Some(&input[start..=i]);
+                    // `None` for an unterminated string, which is not valid JSON.
+                    *key = input.get(start..=i);
                 }
             }
             b'-' | b'0'..=b'9' => {
@@ -278,5 +302,43 @@ mod tests {
         let err = check_integer_tokens(input).unwrap_err();
         assert_eq!(err.path(), "ab\"/0");
         assert!(check_integer_tokens("{\"a\": [ {}, [], \"x,]\", {\"k\": 1}]}").is_ok());
+    }
+
+    /// The scan is total: it returns on every input, including text that is
+    /// not JSON, and never indexes past the end. Before the bounds check an
+    /// unterminated string (`"abc`) panicked with an out-of-range index.
+    #[test]
+    fn integer_token_scan_never_panics() {
+        for input in ["\"", "\"abc", "\"abc\\", "{\"k", "[1,\"", "{\"a\":\"\\\""] {
+            let _ = check_integer_tokens(input);
+        }
+        // Every string of up to five symbols over the characters the scan
+        // treats specially, plus a multi-byte character: 66,430 inputs.
+        let alphabet = ['"', '\\', '[', '{', ']', ',', '-', '1', 'é'];
+        let mut inputs = vec![String::new()];
+        let mut checked = 0usize;
+        for _ in 0..5 {
+            let mut longer = Vec::with_capacity(inputs.len() * alphabet.len());
+            for prefix in &inputs {
+                for symbol in alphabet {
+                    let mut next = prefix.clone();
+                    next.push(symbol);
+                    let _ = check_integer_tokens(&next);
+                    checked += 1;
+                    longer.push(next);
+                }
+            }
+            inputs = longer;
+        }
+        assert_eq!(checked, 9 + 81 + 729 + 6561 + 59049);
+    }
+
+    /// On text that parsed, the bounds check changes nothing: an unsafe
+    /// integer after strings with escapes is still found, with its path.
+    #[test]
+    fn integer_token_scan_unchanged_on_valid_json() {
+        let err = check_integer_tokens(r#"{"a\"b":"x\\","c":[1,9007199254740992]}"#).unwrap_err();
+        assert_eq!(err.path(), "c/1");
+        assert!(check_integer_tokens(r#"{"a\"b":"x\\","c":[1,9007199254740991]}"#).is_ok());
     }
 }

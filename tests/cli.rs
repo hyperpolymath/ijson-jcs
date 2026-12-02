@@ -440,3 +440,48 @@ fn stdout_write_failures_are_exit_two_not_panics() {
         assert!(!error.contains("panicked"));
     }
 }
+
+/// An unwritable stderr must not turn a refusal into a panic (exit 101): the
+/// diagnostic is best-effort and the documented exit status is still 2.
+#[cfg(target_os = "linux")]
+#[test]
+fn stderr_write_failures_are_exit_two_not_panics() {
+    let full = || {
+        Stdio::from(
+            fs::OpenOptions::new()
+                .write(true)
+                .open("/dev/full")
+                .unwrap(),
+        )
+    };
+    // Invalid stdin: the `INVALID <stdin>` diagnostic cannot be written.
+    let mut child = bin()
+        .arg("canon")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(full())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(br#"{"a":1,"a":2}"#)
+        .unwrap();
+    let out = child.wait_with_output().unwrap();
+    assert_eq!(out.status.code(), Some(2));
+    assert!(out.stdout.is_empty());
+
+    // Usage error: the usage diagnostic cannot be written.
+    let out = bin().arg("bogus").stderr(full()).output().unwrap();
+    assert_eq!(out.status.code(), Some(2));
+
+    // Both streams unwritable: the stdout failure cannot be reported either.
+    let out = bin()
+        .arg("--help")
+        .stdout(full())
+        .stderr(full())
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(2));
+}

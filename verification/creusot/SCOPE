@@ -5,3 +5,4 @@
 # so the verified scope cannot silently become empty.
 src/jcs_core.rs
 src/ijson_core.rs
+src/framing_core.rs

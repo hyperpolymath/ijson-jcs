@@ -315,3 +315,26 @@ fn prefix_keys_and_reordered_keys_sort_together() {
     );
     assert_eq!(text(&to_jcs(&Value::Object(object)).unwrap()), want);
 }
+
+/// framing_core.rs `prefix_equal`: an input of the same length as its
+/// canonical form, differing only in member order, is valid and not
+/// canonical under every profile.
+#[test]
+fn same_length_reordering_is_not_canonical() {
+    use ijson_jcs::{CanonicalProfile, Conformance, classify};
+    for profile in [
+        CanonicalProfile::LibraryBytes,
+        CanonicalProfile::EstateFile,
+        CanonicalProfile::Tolerant,
+    ] {
+        assert_eq!(
+            classify(br#"{"b":1,"a":2}"#, profile).unwrap(),
+            Conformance::NotCanonical,
+            "{profile}"
+        );
+    }
+    assert_eq!(
+        classify(b"{\"b\":1,\"a\":2}\n", CanonicalProfile::EstateFile).unwrap(),
+        Conformance::NotCanonical
+    );
+}

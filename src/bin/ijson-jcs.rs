@@ -220,12 +220,6 @@ fn files_command(
                 });
             }
             let mut wanted = canonical_form(&bytes)?;
-            // A finite float can render as a bare integer beyond 2^53-1.
-            // Retain the existing strict token policy, but never replace a
-            // valid input with a file that our own checker would reject.
-            canonical_form(&wanted).map_err(|e| format!(
-                "canonical output violates the strict file profile: {e}; use a string for exact integers, or canon for JCS bytes"
-            ))?;
             wanted.push(b'\n');
             if wanted == bytes {
                 return Ok("OK");
@@ -275,11 +269,6 @@ fn records_command(
                 });
             }
             let wanted = canonicalize_records(&bytes).map_err(|e| e.to_string())?;
-            // Same guard as `fix`: never install bytes the strict token profile
-            // would refuse to read back.
-            canonicalize_records(&wanted).map_err(|e| format!(
-                "canonical output violates the strict file profile: {e}; use a string for exact integers, or canon for JCS bytes"
-            ))?;
             if wanted == bytes {
                 return Ok("OK");
             }

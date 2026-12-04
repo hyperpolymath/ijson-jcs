@@ -50,6 +50,7 @@ use std::fmt;
 use serde_json::Value;
 
 use crate::error::{CanonicalizationError, IJsonError};
+use crate::framing_core;
 use crate::{JsonMode, parse_json_bytes, to_jcs};
 
 /// The single byte the estate file profile appends to canonical bytes.
@@ -169,13 +170,7 @@ pub fn classify(input: &[u8], profile: CanonicalProfile) -> Result<Conformance, 
 
 /// Whether `input` is the canonical byte string, in a form `profile` allows.
 fn is_canonical_form(input: &[u8], canonical: &[u8], profile: CanonicalProfile) -> bool {
-    if input == canonical {
-        return true;
-    }
-    profile == CanonicalProfile::Tolerant
-        && input
-            .strip_suffix(&[FINAL_LF])
-            .is_some_and(|stripped| stripped == canonical)
+    framing_core::matches_canonical(input, canonical, profile == CanonicalProfile::Tolerant)
 }
 
 /// Library canonical bytes for JSON text: no trailing line feed.
@@ -283,7 +278,6 @@ mod tests {
             &b""[..],
             b"{\"a\":1,\"a\":2}\n",
             b"{\"a\":1}\n trailing",
-            b"[18446744073709551616]\n",
             b"[1e400]\n",
         ] {
             for profile in [

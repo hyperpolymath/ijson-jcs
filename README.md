@@ -56,7 +56,7 @@ kyq's Rust migration consumes this library at an immutable revision. Its native 
 - ✅ **Dual-Mode APIs**: Loose parsing for compatibility, strict validation for safety
 - ✅ **Explicit profile**: RFC 8785 canonical bytes with additional estate I-JSON input restrictions
 - ✅ **Executable evidence**: unit, CLI, RFC vectors, property and documentation tests; see docs/TEST-NEEDS.adoc
-- **Small dependency set**: serde, serde_json and thiserror (not zero dependencies)
+- **Small dependency set**: serde, serde_json, thiserror and ryu-js (not zero dependencies)
 
 ## Fork Relationship
 
@@ -89,8 +89,7 @@ I-JSON is a restricted profile of JSON that addresses interoperability issues:
 ### Validation Features
 - **Duplicate Key Detection**: Catches duplicate keys during object validation
 - **Unicode Safety**: Validates no unpaired surrogates or noncharacters
-- **Control Character Validation**: Only allows TAB, LF, CR in strings
-- **Safe Integer Range**: Validates integers are in [-(2^53)+1, (2^53)-1] for exact representation
+- **Safe Integer Range**: `validate_i_json` checks a built `Value` against [-(2^53)+1, (2^53)-1]; parsed integer tokens beyond it round to binary64 (RFC 8785)
 - **Non-Finite Number Rejection**: Rejects NaN and Infinity
 
 ## JCS (RFC 8785) Compliance
@@ -199,6 +198,10 @@ ijson-jcs --help               Show help
 ijson-jcs --version            Show the version
 ```
 
+Options: `--max-bytes N` (input limit per file or stdin, default 64 MiB),
+`--profile P` (`check` only: tolerant, library or estate-file) and `--` to end
+options. `fix` refuses symlinks and read-only files, and (on Unix) hard-linked files.
+
 ### Library bytes, the estate file profile, and `--profile`
 
 Three byte strings are all "canonical" for something, and conflating them is
@@ -230,7 +233,7 @@ fetched, expanded or compacted. This is **not** RDF dataset canonicalisation
 
 Input is always parsed as strict I-JSON (`JsonMode::Canonical`): duplicate
 keys, lone surrogates, noncharacters, invalid UTF-8, numbers outside the
-IEEE-754 double range and integers outside ±(2^53−1) are reported as invalid.
+IEEE-754 double range are reported as invalid; integer tokens beyond ±(2^53−1) round to the nearest double.
 
 - **`check`** prints `OK path`, `NOT CANONICAL path` or `INVALID path: reason`
   for each file, on stdout.
@@ -346,7 +349,7 @@ JCS requires that object keys be sorted by UTF-16 code unit order, not simple st
 ### Number Handling
 
 - **Safe Integers**: Integers in [-(2^53)+1, (2^53)-1] are serialized as numbers
-- **Unsafe Integers**: Larger integers are flagged as validation errors (I-JSON recommendation)
+- **Unsafe Integers**: A larger integer in a `Value` you built is a validation error (I-JSON recommendation); a larger integer token in text rounds to binary64
 - **Floats**: Allowed but users should consider string representation for exactness. Canonical output uses the ECMAScript `Number.prototype.toString` algorithm required by RFC 8785 §3.2.2.3 (`1E30` → `1e+30`, `4.50` → `4.5`, `-0` → `0`, `1e-7` → `1e-7`)
 - **Parsing**: Numbers are read with serde_json's `float_roundtrip` feature, so every decimal is rounded correctly to the nearest double; numbers outside the double range (e.g. `1e400`) are rejected
 - **Special Values**: NaN and Infinity are rejected (not valid RFC 8259 JSON)
@@ -397,11 +400,16 @@ ijson-jcs/
 │   ├── profile.rs      # Library bytes vs the estate file profile
 │   ├── records.rs      # JSON Lines / NDJSON record framing
 │   ├── jsonld.rs       # JSON-LD document bytes (not RDF datasets)
-│   ├── strict.rs       # Duplicate-key-rejecting parser (strict modes)
+│   ├── strict.rs       # Duplicate-key-rejecting binary64 parser (strict modes)
+│   ├── ijson_core.rs   # Proof-facing I-JSON string core
+│   ├── jcs_core.rs     # Proof-facing JCS ordering/escaping core
+│   ├── framing_core.rs # Proof-facing JSON Lines framing core
 │   └── bin/
 │       └── ijson-jcs.rs  # Command-line tool
 ├── tests/              # cli, profile, records, jsonld, properties, rfc8785,
-│                       # conformance, pipeline, standards_pin
+│                       # conformance, pipeline, standards_pin, binary64_reader,
+│                       # integer_rendering, differential_cyberphone,
+│                       # feature_unification, proven_*
 └── target/             # Build artifacts (gitignored)
 ```
 
@@ -424,7 +432,7 @@ cargo test
 cargo tarpaulin
 
 # Run specific tests
-cargo test test_duplicate_keys
+cargo test duplicate_key
 cargo test --doc
 ```
 
@@ -485,3 +493,30 @@ Ask an assistant:
 
 Warm-ups for users, developers, platform maintainers and theorists are under
 `docs/onboarding/`; maintained wiki sources are under `docs/wiki/`.
+### Reading JCS binary64 numbers
+
+`parse_jcs(text)` is the explicit RFC 8785 number reader. It rejects duplicate
+names, noncharacters, lone surrogates, excessive nesting, non-finite numbers and
+trailing input, while interpreting every numeric token as IEEE-754 binary64.
+It accepts the complete numeric output of `to_jcs`, including an integral double
+such as `10000000000000000`. It accepts ordinary JSON layout; use the emitted
+JCS bytes for canonical layout and hashing.
+
+A nonzero token below the smallest subnormal rounds to zero (`1e-400` and
+`-1e-400` become `0`, as in ECMAScript `JSON.parse`); a token that overflows
+(`1e400`) is rejected. Nesting is limited to 127 levels (the serde_json
+recursion limit) while a constructed value may be 128 deep (`MAX_DEPTH`).
+
+Strict and Canonical modes read numbers the same way: an integer token beyond
+±(2^53−1) rounds (`9007199254740993` becomes `9007199254740992`), so `parse_jcs`
+is `parse_json` in `Canonical` mode. Use strings for identifiers or
+arbitrary-precision values. `validate_i_json` still refuses an unsafe integer
+in a `Value` you built.
+
+Round trips are stable: `1e16` canonicalises to `10000000000000000`, which every mode reads back unchanged.
+
+The RFC Appendix B tests now reparse every emitted numeric example and compare
+binary64 bits (normalizing negative zero). Additional generated tests exercise
+finite bit patterns, nested values, explicit rounding and rejection controls.
+These are tests, not a formal proof of decimal/binary64 conversion. See
+[the proof scope ledger](verification/PROOF-STATUS.adoc).

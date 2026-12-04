@@ -107,14 +107,12 @@ fn keys_sorted_by_utf16_code_units_including_non_bmp() {
 #[test]
 fn canon_rejects_invalid_input_with_exit_2() {
     for bad in [
-        &br#"{"a":1,"a":2}"#[..],     // duplicate key
-        br#"["\ud800"]"#,             // lone surrogate
-        br#"[1e400]"#,                // outside double range
-        br#"[9007199254740993]"#,     // integer outside +/-(2^53-1)
-        br#"[18446744073709551616]"#, // integer beyond u64, read by serde as a float
-        b"[\"\xff\"]",                // invalid UTF-8
-        br#"{"a":1} trailing"#,       // trailing garbage
-        br#"["\uffff"]"#,             // noncharacter
+        &br#"{"a":1,"a":2}"#[..], // duplicate key
+        br#"["\ud800"]"#,         // lone surrogate
+        br#"[1e400]"#,            // outside double range
+        b"[\"\xff\"]",            // invalid UTF-8
+        br#"{"a":1} trailing"#,   // trailing garbage
+        br#"["\uffff"]"#,         // noncharacter
     ] {
         let out = canon(bad);
         assert_eq!(
@@ -288,17 +286,14 @@ fn option_terminator_protects_all_filenames() {
 }
 
 #[test]
-fn fix_refuses_to_install_output_outside_the_strict_token_profile() {
+fn fix_installs_integral_doubles_that_reparse_under_binary64() {
     let path = temp_file("float.json", b"1e20");
     let out = run_on("fix", &[&path]);
-    assert_eq!(out.status.code(), Some(2));
-    assert_eq!(fs::read(path).unwrap(), b"1e20");
-    assert!(
-        String::from_utf8(out.stdout)
-            .unwrap()
-            .contains("canonical output violates")
-    );
+    assert_eq!(out.status.code(), Some(0));
+    assert_eq!(fs::read(&path).unwrap(), b"100000000000000000000\n");
     assert_eq!(canon_ok("1e20"), "100000000000000000000");
+    let again = run_on("check", &[&path]);
+    assert_eq!(again.status.code(), Some(0));
 }
 
 #[test]
@@ -439,4 +434,49 @@ fn stdout_write_failures_are_exit_two_not_panics() {
         assert!(error.contains("cannot write stdout"));
         assert!(!error.contains("panicked"));
     }
+}
+
+/// An unwritable stderr must not turn a refusal into a panic (exit 101): the
+/// diagnostic is best-effort and the documented exit status is still 2.
+#[cfg(target_os = "linux")]
+#[test]
+fn stderr_write_failures_are_exit_two_not_panics() {
+    let full = || {
+        Stdio::from(
+            fs::OpenOptions::new()
+                .write(true)
+                .open("/dev/full")
+                .unwrap(),
+        )
+    };
+    // Invalid stdin: the `INVALID <stdin>` diagnostic cannot be written.
+    let mut child = bin()
+        .arg("canon")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(full())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(br#"{"a":1,"a":2}"#)
+        .unwrap();
+    let out = child.wait_with_output().unwrap();
+    assert_eq!(out.status.code(), Some(2));
+    assert!(out.stdout.is_empty());
+
+    // Usage error: the usage diagnostic cannot be written.
+    let out = bin().arg("bogus").stderr(full()).output().unwrap();
+    assert_eq!(out.status.code(), Some(2));
+
+    // Both streams unwritable: the stdout failure cannot be reported either.
+    let out = bin()
+        .arg("--help")
+        .stdout(full())
+        .stderr(full())
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(2));
 }

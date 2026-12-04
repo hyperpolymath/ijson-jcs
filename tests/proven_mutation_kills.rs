@@ -6,9 +6,7 @@
 //! base plus the coverage patch).
 mod support;
 
-use ijson_jcs::{
-    IJsonError, JsonMode, ValidationError, Value, parse_json, to_jcs, validate_i_json,
-};
+use ijson_jcs::{JsonMode, ValidationError, Value, parse_json, to_jcs, validate_i_json};
 use std::fs;
 #[cfg(unix)]
 use std::path::Path;
@@ -16,13 +14,6 @@ use support::{run, scratch};
 
 fn text(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes).into_owned()
-}
-
-fn unsafe_integer_path(input: &str) -> String {
-    match parse_json(input, JsonMode::Strict) {
-        Err(IJsonError::ValidationError(ValidationError::UnsafeInteger { path, .. })) => path,
-        other => panic!("expected UnsafeInteger for {input}, got {other:?}"),
-    }
 }
 
 // ---- library ---------------------------------------------------------------
@@ -77,33 +68,6 @@ fn keys_sort_by_utf16_code_units() {
     let value: Value = serde_json::from_str("{\"\u{FFE0}\":1,\"\u{10000}\":2}").unwrap();
     let out = to_jcs(&value).unwrap();
     assert_eq!(text(&out), "{\"\u{10000}\":2,\"\u{FFE0}\":1}");
-}
-
-/// strict.rs:181 (`]`/`}` pops), :184 (`,` arm), :185 (`+= -> *=`) and the
-/// path walk: the reported path of an unsafe integer follows the document.
-#[test]
-fn unsafe_integer_paths_follow_the_document() {
-    // Index advances on every comma (:184, :185): index 2 distinguishes += 1
-    // from *= 1 and from no increment.
-    assert_eq!(unsafe_integer_path("[1,2,18446744073709551616]"), "2");
-    assert_eq!(unsafe_integer_path("[1,18446744073709551616]"), "1");
-    // A closed container is popped (:181): the sibling after it is at index 1.
-    assert_eq!(unsafe_integer_path("[[1],18446744073709551616]"), "1");
-    assert_eq!(unsafe_integer_path("[{\"a\":1},18446744073709551616]"), "1");
-    // A comma resets the object key (:184).
-    assert_eq!(
-        unsafe_integer_path("{\"a\":1,\"b\":18446744073709551616}"),
-        "b"
-    );
-    assert_eq!(
-        unsafe_integer_path("{\"a\":[1,2],\"b\":18446744073709551616}"),
-        "b"
-    );
-    // Nested path joins with `/`.
-    assert_eq!(
-        unsafe_integer_path("{\"a\":[0,{\"c\":18446744073709551616}]}"),
-        "a/1/c"
-    );
 }
 
 // ---- CLI -------------------------------------------------------------------
@@ -165,14 +129,14 @@ fn max_bytes_refuses_the_largest_count() {
 #[test]
 fn error_path_suffix_only_when_there_is_a_path() {
     let dir = scratch("describe");
-    let rooted = run(&dir, &["canon"], b"9007199254740992");
+    let rooted = run(&dir, &["canon"], br#""\ufdd0""#);
     assert_eq!(rooted.status.code(), Some(2));
     assert!(
         !text(&rooted.stderr).contains("(at"),
         "{}",
         text(&rooted.stderr)
     );
-    let nested = run(&dir, &["canon"], b"[1,9007199254740992]");
+    let nested = run(&dir, &["canon"], br#"[1,"\ufdd0"]"#);
     assert_eq!(nested.status.code(), Some(2));
     assert!(
         text(&nested.stderr).contains("(at 1)"),

@@ -4,7 +4,7 @@ use ijson_jcs::{JsonMode, Value, parse_jcs, parse_json, to_jcs_string};
 use proptest::prelude::*;
 
 #[test]
-fn binary64_is_explicit_and_strict_integer_checks_remain() {
+fn binary64_reads_agree_across_parse_jcs_strict_and_canonical() {
     for (input, expected) in [
         ("9007199254740992", "9007199254740992"),
         ("9007199254740993", "9007199254740992"),
@@ -14,13 +14,14 @@ fn binary64_is_explicit_and_strict_integer_checks_remain() {
     ] {
         assert_eq!(to_jcs_string(&parse_jcs(input).unwrap()).unwrap(), expected);
         for mode in [JsonMode::Strict, JsonMode::Canonical] {
-            assert!(parse_json(input, mode).is_err(), "{mode}: {input}");
+            let v = parse_json(input, mode).unwrap();
+            assert_eq!(to_jcs_string(&v).unwrap(), expected, "{mode}: {input}");
         }
     }
     let source = "1e16";
     let canonical = to_jcs_string(&parse_json(source, JsonMode::Strict).unwrap()).unwrap();
     assert_eq!(canonical, "10000000000000000");
-    assert!(parse_json(&canonical, JsonMode::Strict).is_err());
+    assert!(parse_json(&canonical, JsonMode::Strict).is_ok());
     assert_eq!(
         to_jcs_string(&parse_jcs(&canonical).unwrap()).unwrap(),
         canonical

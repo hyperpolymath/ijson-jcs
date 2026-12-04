@@ -1,0 +1,32 @@
+// SPDX-License-Identifier: CC-BY-SA-4.0
+= ijson-jcs 0.1.0 release notes (draft for the owner to tag)
+
+First release. Not tagged or published by automation; the owner tags.
+
+== What it is
+
+An RFC 7493 (I-JSON) validator and RFC 8785 (JCS) canonicaliser for Rust, with
+a CLI that enforces the estate file profile.
+
+== Highlights
+
+* Numbers use the RFC 8785 binary64 model in every strict mode. Integer tokens
+  beyond ±(2^53−1) round to the nearest double; `1e-400` reads as `0`; `1e400`
+  is rejected. Use strings for exact large integers.
+* Library canonical bytes (no trailing LF) versus the estate file profile
+  (exactly one final LF), JSON Lines framing, and JSON-LD document bytes.
+  RDF dataset canonicalisation is not provided.
+* Parse nesting limit is 127 levels (serde_json); constructed values may be 128.
+* kyq differential vectors and `CONTRACT.adoc` pin the CLI contract.
+
+== Assurance
+
+Counted coverage gate, sha256-pinned vectors, mutation-kill tests and a proof
+ledger. Creusot and Verus obligations are OPEN; see `verification/PROOF-STATUS.adoc`.
+
+== Owner checklist
+
+. Merge outstanding PRs; confirm `CI/gate` is the required status.
+. Resolve the SonarCloud organisation line limit.
+. Confirm the kyq port follows the re-baselined vectors 06 and 24.
+. Tag `v0.1.0` with a signed tag and publish per `docs/RELEASING.adoc`.

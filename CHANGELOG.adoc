@@ -1,0 +1,34 @@
+// SPDX-License-Identifier: CC-BY-SA-4.0
+= ijson-jcs changelog
+
+== Unreleased (before any 0.1 tag)
+
+=== Breaking
+
+* `JsonMode::Strict` and `JsonMode::Canonical` read numbers as RFC 8785
+  binary64. An integer token beyond ±(2^53−1) now rounds to the nearest
+  double instead of being refused; underflow (`1e-400`) reads as `0` and
+  overflow (`1e400`) is still rejected. `parse_jcs` is `parse_json` in
+  Canonical mode. kyq vectors 06 and 24 and `CONTRACT.adoc` were re-baselined
+  (PR #60); the kyq port must follow.
+
+* `CanonicalizationError` has a new variant, `MemberOrder`. The enum is not
+  `#[non_exhaustive]`, so a `match` over it without a wildcard arm stops
+  compiling. Owner ruling of 2026-12-01.
+
+=== Added
+
+* `parse_jcs`, the explicit RFC 8785 binary64 reader.
+* Library bytes versus estate file profile (`CanonicalProfile`), JSON Lines /
+  NDJSON record framing, and JSON-LD document byte canonicalisation (not RDF
+  dataset canonicalisation).
+* CLI commands `check`, `fix`, `canon`, `check-jsonl`, `fix-jsonl`, `jsonld`.
+* Standards-revision pins, update proposal scripts, kyq differential vectors,
+  counted coverage gate and the proof ledger (`verification/PROOF-STATUS.adoc`).
+
+=== Changed
+
+* `to_jcs` no longer trusts the sort for member order. After sorting an
+  object's members it checks that their keys are strictly increasing in
+  UTF-16 code-unit order, and returns `CanonicalizationError::MemberOrder`
+  otherwise. No input is known to produce that error.

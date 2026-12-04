@@ -1,0 +1,55 @@
+# SPDX-License-Identifier: MPL-2.0
+# KYAML content; GitHub requires the .yml extension.
+{
+  name: "Fuzz smoke",
+  on: {
+    pull_request: {},
+    workflow_dispatch: {},
+  },
+  permissions: {
+    contents: "read",
+  },
+  concurrency: {
+    group: "${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}",
+    cancel-in-progress: true,
+  },
+  jobs: {
+    fuzz: {
+      name: "Fuzz smoke (${{ matrix.target }})",
+      runs-on: "ubuntu-24.04",
+      timeout-minutes: 15,
+      strategy: {
+        fail-fast: false,
+        matrix: {
+          target: ["parse_jcs", "canon_roundtrip", "cli_input"],
+        },
+      },
+      steps: [
+        {
+          uses: "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1", # v7.0.1
+          with: {
+            persist-credentials: false,
+          },
+        },
+        {
+          name: "Install pinned nightly and cargo-fuzz",
+          run: "set -euo pipefail\nrustup toolchain install nightly-2026-11-30 --profile minimal\ncargo install cargo-fuzz --locked --version 0.13.2",
+        },
+        {
+          name: "Fuzz for 60 seconds from the committed seed corpus",
+          run: "set -euo pipefail\ncp -r \"fuzz/corpus/${{ matrix.target }}\" \"$RUNNER_TEMP/corpus\"\ncd fuzz\ncargo +nightly-2026-11-30 fuzz run \"${{ matrix.target }}\" \"$RUNNER_TEMP/corpus\" -- -max_total_time=60 -max_len=4096",
+        },
+        {
+          name: "Keep any crashing input",
+          if: "failure()",
+          uses: "actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a", # v7.0.1
+          with: {
+            name: "fuzz-crash-${{ matrix.target }}",
+            path: "fuzz/artifacts",
+            if-no-files-found: "ignore",
+          },
+        },
+      ],
+    },
+  },
+}

@@ -297,6 +297,11 @@ if command -v git >/dev/null 2>&1; then
   said 'previous revision: `1111111111111111111111111111111111111111`' \
     'it took the previous revision from the revision log, not the new pin'
 
+  expect 2 'a real proposal without the estate credential and signing key is refused' \
+    env -u ESTATE_TOKEN -u STANDARDS_SIGNING_KEY -u STANDARDS_SIGNING_KEY_ID \
+    bash "$scripts/publish-proposal.sh" --root "$scratch" "$candidate"
+  said 'must all be provisioned' 'it names the missing credentials'
+
   mv -- "$receipt" "$work/hidden-receipt.json"
   expect 2 'a proposal without an accepted receipt is refused' \
     bash "$scripts/publish-proposal.sh" --root "$scratch" "$candidate"

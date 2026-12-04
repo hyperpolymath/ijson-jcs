@@ -1,0 +1,39 @@
+# SPDX-License-Identifier: MPL-2.0
+# Creusot harness for ijson-jcs. Not part of the shipped crate and never
+# published. It includes production source files by path, so the verifier
+# reads the same bytes the library is built from.
+#
+# creusot-std is LGPL-2.1-or-later. It is a verification-only dependency of
+# this harness and is not linked into ijson-jcs.
+
+[package]
+name = "ijson-jcs-creusot"
+version = "0.0.0"
+edition = "2024"
+publish = false
+license = "MPL-2.0"
+
+[lib]
+path = "src/lib.rs"
+# The included production file carries its own unit tests, which need the
+# main crate's dev-dependencies and are run there.
+test = false
+doctest = false
+
+[features]
+# Adds contracts that are false. The proof gate runs the verifier once with
+# this feature and requires it to refuse them.
+false-control = []
+
+[dependencies]
+creusot-std = "=0.15.0"
+
+[dev-dependencies]
+pearlite-syn = "=0.15.0"
+proc-macro2 = "1"
+syn = { version = "2", features = ["full", "visit", "extra-traits"] }
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(creusot)'] }
+
+[workspace]

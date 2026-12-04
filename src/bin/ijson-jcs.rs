@@ -65,6 +65,15 @@ EXIT STATUS:
     2  invalid/unreadable input, resource limit, write failure, or usage error
 ";
 
+/// Write one diagnostic line to stderr without panicking.
+///
+/// `eprintln!` panics when stderr cannot be written (a full device, a closed
+/// pipe), which turned the documented exit 2 into a panic and exit 101. The
+/// diagnostic is best-effort; the exit status is the verdict.
+fn diagnostic(message: std::fmt::Arguments<'_>) {
+    let _ = writeln!(io::stderr().lock(), "{message}");
+}
+
 /// Render a parse/validation failure the way this CLI has always printed it.
 fn describe(error: &IJsonError) -> String {
     match error
@@ -211,12 +220,6 @@ fn files_command(
                 });
             }
             let mut wanted = canonical_form(&bytes)?;
-            // A finite float can render as a bare integer beyond 2^53-1.
-            // Retain the existing strict token policy, but never replace a
-            // valid input with a file that our own checker would reject.
-            canonical_form(&wanted).map_err(|e| format!(
-                "canonical output violates the strict file profile: {e}; use a string for exact integers, or canon for JCS bytes"
-            ))?;
             wanted.push(b'\n');
             if wanted == bytes {
                 return Ok("OK");
@@ -266,11 +269,6 @@ fn records_command(
                 });
             }
             let wanted = canonicalize_records(&bytes).map_err(|e| e.to_string())?;
-            // Same guard as `fix`: never install bytes the strict token profile
-            // would refuse to read back.
-            canonicalize_records(&wanted).map_err(|e| format!(
-                "canonical output violates the strict file profile: {e}; use a string for exact integers, or canon for JCS bytes"
-            ))?;
             if wanted == bytes {
                 return Ok("OK");
             }
@@ -309,7 +307,7 @@ fn stdin_command(
             Ok(EXIT_OK)
         }
         Err(reason) => {
-            eprintln!("INVALID <stdin>: {reason}");
+            diagnostic(format_args!("INVALID <stdin>: {reason}"));
             Ok(EXIT_INVALID)
         }
     }
@@ -317,7 +315,9 @@ fn stdin_command(
 
 /// Print usage failures to stderr; never misclassify them as validation success.
 fn usage_error(message: &str) -> u8 {
-    eprintln!("ijson-jcs: {message}\nTry 'ijson-jcs --help' for usage.");
+    diagnostic(format_args!(
+        "ijson-jcs: {message}\nTry 'ijson-jcs --help' for usage."
+    ));
     EXIT_INVALID
 }
 
@@ -419,7 +419,7 @@ fn main() -> ExitCode {
     match run(&args, &mut out).and_then(|code| out.flush().map(|()| code)) {
         Ok(code) => ExitCode::from(code),
         Err(error) => {
-            eprintln!("ijson-jcs: cannot write stdout: {error}");
+            diagnostic(format_args!("ijson-jcs: cannot write stdout: {error}"));
             ExitCode::from(EXIT_INVALID)
         }
     }

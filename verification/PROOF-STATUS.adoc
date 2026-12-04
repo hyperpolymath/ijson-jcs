@@ -53,8 +53,9 @@ Rust and OS operations before claiming transactional guarantees.
 |Prove model properties separately from sampled experiments and solver controls.
 |===
 
-The new `parse_jcs` API has explicit binary64 rounding semantics. Existing
-`JsonMode::Strict` and `JsonMode::Canonical` retain their integer-token policy.
+`parse_jcs`, `JsonMode::Strict` and `JsonMode::Canonical` share one reader with
+explicit binary64 semantics (RFC 8785): integer tokens beyond ±(2^53−1) round
+to the nearest double. The integer-token scan of earlier revisions is gone.
 RFC 8785 Appendix B vectors and generated finite-bit-pattern checks are empirical
 coverage, not whole-parser or serializer proofs. A meaningful verification gate
 must execute the production scope and false/true controls and bind its result to
@@ -70,10 +71,9 @@ planned by default (policy §1.2). Using both is not two independent witnesses:
 they share the SMT back-end trust, and a Verus model written separately from
 the production code is not a proof of that code.
 
-Entrypoints: `parse_jcs` (`src/lib.rs`), `strict::from_str_binary64` and
-`StrictVisitor<true>` (`src/strict.rs`), `ijson::validate_canonicalizable`
-(`src/ijson.rs`). `strict::check_integer_tokens` belongs to the Strict and
-Canonical modes and is not on the `parse_jcs` path.
+Entrypoints: `parse_jcs` (`src/lib.rs`), `strict::from_str_no_duplicates`
+and `StrictVisitor` (`src/strict.rs`), `ijson::validate_canonicalizable`
+(`src/ijson.rs`).
 
 [cols="3,2,3,1,3",options="header"]
 |===
@@ -101,10 +101,7 @@ variant remains open.
 |`OPEN`
 |Creusot not installed here, so not run. `tests/properties.rs` feeds arbitrary
 bytes to `parse_json_bytes` (Canonical) only; none reaches `parse_jcs`.
-Adding one is the `TESTED` step. Owner ruling of 2026-12-01: `check_integer_tokens`
-is bounds-checked, so it needs no "already parsed" precondition;
-`integer_token_scan_never_panics` runs it on 66,430 short strings and six
-malformed texts (`TESTED`, bounded to five symbols over nine characters).
+Adding one is the `TESTED` step.
 
 |Accepted language = JSON grammar restricted to I-JSON and finite binary64
 |Verus: model of the grammar, the I-JSON string predicate and the
@@ -147,11 +144,9 @@ escaped-key case. No proof.
 |`TESTED`
 |Covered by `0 1`, `[1,]` and `{` cases. No proof.
 
-|Mode distinction preserved: `parse_json` Strict and Canonical still reject
-integer tokens outside ±(2^53−1), `parse_jcs` does not
-|Creusot/Pearlite: `parse_json` never instantiates `StrictValue<true>`; only
-`parse_jcs` does. Verus: model of the integer-token policy.
-|Const-generic flag `BINARY64` is `false` on every `parse_json` path.
+|All three entry points read numbers identically
+|Creusot/Pearlite: `parse_jcs` equals `parse_json` in Canonical mode.
+|`parse_jcs` delegates to `parse_json(Canonical)`.
 |`TESTED`
 |`tests/binary64_reader.rs` checks five integer tokens in both modes. No proof.
 |===
@@ -194,9 +189,8 @@ FFI, so no `unsafe` or FFI seam exists and Kani has no required scope here.
 
 Kani: the crate has `#![forbid(unsafe_code)]` and no FFI in the library, so
 there is no seam of the kind policy §4.1 reserves for Kani, and it is not
-applicable to `parse_jcs`. A bounded Kani harness on the byte scan in
-`check_integer_tokens` (indexing after a valid-JSON precondition) is possible
-later and would be `TESTED` with stated unwinding bounds.
+applicable to `parse_jcs`. The integer-token byte scan that once
+motivated a bounded harness no longer exists.
 
 == `src/jcs.rs` and `src/jcs_core.rs`: canonical output
 
@@ -429,10 +423,7 @@ bound: a container at depth `MAX_DEPTH` (128) is refused
 |Creusot on those entry points, relative to A-1
 |Not modelled
 |`OPEN`
-|Not run. `check_integer_tokens` indexes `bytes[i]` under the precondition
-that the text already parsed; the precondition holds at its two call sites but
-is not stated as a contract. Option: make the scan total by bounds-checking,
-which removes the precondition.
+|Not run. The token scan that carried an indexing precondition has been removed; no such precondition remains.
 
 |R-6 Accepted language is the JSON grammar restricted to I-JSON and finite
 binary64

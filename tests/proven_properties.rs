@@ -220,24 +220,20 @@ proptest! {
         prop_assert!(is_valid_i_json_bytes(pretty.as_bytes()));
     }
 
-    /// Unsafe integers fail as number validation errors with a path, in text
-    /// and in a constructed `Value` (which no parser can produce).
+    /// Integer tokens beyond 2^53-1 read as the nearest binary64 in every strict
+    /// mode, while a constructed `Value` holding one is still a number error
+    /// with a path.
     #[test]
-    fn unsafe_integers_are_number_errors(
+    fn unsafe_integers_round_in_text_and_fail_when_constructed(
         n in 9_007_199_254_740_992u64..=u64::MAX,
         key in "[a-z]{1,6}",
     ) {
         let text = format!("{{\"{key}\":[{n}]}}");
         for mode in [JsonMode::Strict, JsonMode::Canonical] {
-            let err = parse_json(&text, mode).unwrap_err();
-            prop_assert!(err.is_validation_error());
-            prop_assert!(!err.is_parse_error() && !err.is_encoding_error());
-            let inner = err.as_validation_error().unwrap();
-            prop_assert!(inner.is_number_error() && !inner.is_string_error());
-            prop_assert!(!inner.is_duplicate_key());
-            prop_assert_eq!(inner.path(), format!("{key}/0"));
+            let value = parse_json(&text, mode).unwrap();
+            prop_assert_eq!(value[&key][0].as_f64(), Some(n as f64));
         }
-        prop_assert!(!is_valid_i_json_string(&text));
+        prop_assert!(is_valid_i_json_string(&text));
         let constructed = Value::Array(vec![Value::Number(n.into())]);
         let err = validate_i_json(&constructed).unwrap_err();
         prop_assert!(err.is_number_error());

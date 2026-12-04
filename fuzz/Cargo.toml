@@ -1,0 +1,38 @@
+# SPDX-License-Identifier: MPL-2.0
+[package]
+name = "ijson-jcs-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2024"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+
+[dependencies.ijson-jcs]
+path = ".."
+
+[workspace]
+
+[[bin]]
+name = "parse_jcs"
+path = "fuzz_targets/parse_jcs.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "canon_roundtrip"
+path = "fuzz_targets/canon_roundtrip.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "cli_input"
+path = "fuzz_targets/cli_input.rs"
+test = false
+doc = false
+bench = false

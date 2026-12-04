@@ -1,11 +1,22 @@
 // SPDX-License-Identifier: CC-BY-SA-4.0
 = ijson-jcs proof scopes
-:revdate: 2026-11-16
+:revdate: 2026-12-01
 
 First-party Rust uses Creusot for implementation verification, Pearlite for
-contracts and ghost specifications, and complementary Verus models. No proof
-receipt for this repository is claimed by this ledger. Every scope below is
-OPEN; tests, compilation and imported kyq proofs do not discharge these goals.
+contracts and ghost specifications, and complementary Verus models. Pearlite
+is Creusot's specification language, not a third verifier, and a Verus model
+is not a second independent witness (policy §1.2). No proof receipt for this
+repository is claimed by this ledger: no Creusot, Verus or Kani run exists.
+Rows are `OPEN`, `TESTED` or `ASSUMED`; none is `PROVEN`. Tests, compilation,
+the contract syntax check and imported kyq proofs do not discharge these goals.
+Engineering proofs are not graded on the Proof Witness ladder (policy §8.1).
+
+Owner ruling of 2026-12-01: the target is beta with real proofs, and provers
+run from the estate's digest-pinned `hyperpolymath/prover-images`, not from
+toolchains installed in a session. That repository has Agda and Lean images
+only (read at commit `c972dc9`), so no Creusot or Verus obligation has been
+run. The beta gate is in `docs/RELEASING.adoc`; the gate script is
+`scripts/proofs/gate.sh`.
 
 [cols="2,4,4",options="header"]
 |===
@@ -90,7 +101,10 @@ variant remains open.
 |`OPEN`
 |Creusot not installed here, so not run. `tests/properties.rs` feeds arbitrary
 bytes to `parse_json_bytes` (Canonical) only; none reaches `parse_jcs`.
-Adding one is the `TESTED` step.
+Adding one is the `TESTED` step. Owner ruling of 2026-12-01: `check_integer_tokens`
+is bounds-checked, so it needs no "already parsed" precondition;
+`integer_token_scan_never_panics` runs it on 66,430 short strings and six
+malformed texts (`TESTED`, bounded to five symbols over nine characters).
 
 |Accepted language = JSON grammar restricted to I-JSON and finite binary64
 |Verus: model of the grammar, the I-JSON string predicate and the
@@ -156,10 +170,524 @@ integer tokens outside ±(2^53−1), `parse_jcs` does not
 Only `cargo build`, `cargo test`, `cargo clippy` and `cargo fmt --check` were
 run, and they produce `TESTED` evidence at most.
 
+State on 2026-12-01: unchanged. No Creusot, Why3, Verus, Kani, Z3 or CVC5 was
+run, by ruling (see the top of this file) and because no pinned image exists.
+What did run, and what it is worth:
+
+[cols="3,2,3",options="header"]
+|===
+|Check |Tool and version |What it shows
+|Contract syntax (`verification/creusot/tests/contracts_parse.rs`)
+|pearlite-syn 0.15.0, rustc 1.99.1
+|The contracts are well-formed Pearlite. Not type-checked; proves nothing.
+|Proof gate self-test (`scripts/tests/proof-gate-test.sh`)
+|bash, stub verifiers
+|The gate passes on an honest verifier and fails in 10 planted cases
+(accepted false control, refused true control, refusal for another reason,
+one false control not refused, unpinned or missing image, empty scope, scope
+not included, dirty inputs, no false control). Not proof evidence.
+|===
+
+Kani, restated for the whole repository: `src/lib.rs` and
+`src/bin/ijson-jcs.rs` both carry `#![forbid(unsafe_code)]`, and there is no
+FFI, so no `unsafe` or FFI seam exists and Kani has no required scope here.
+
 Kani: the crate has `#![forbid(unsafe_code)]` and no FFI in the library, so
 there is no seam of the kind policy §4.1 reserves for Kani, and it is not
 applicable to `parse_jcs`. A bounded Kani harness on the byte scan in
 `check_integer_tokens` (indexing after a valid-JSON precondition) is possible
 later and would be `TESTED` with stated unwinding bounds.
+
+== `src/jcs.rs` and `src/jcs_core.rs`: canonical output
+
+Owner ruling of 2026-12-01: beta needs real proofs. This section is the
+ledger for the canonical writer. *No verifier has been run.* The owner ruled
+that provers run from the estate's pinned `hyperpolymath/prover-images`, which
+has no Creusot or Verus image yet, so every proof row is `OPEN`. Engineering
+proofs are not PWG-graded (policy §8.1); no grade is claimed.
+
+What exists:
+
+* `src/jcs_core.rs`: first-party key ordering (`cmp_utf16`) and string
+  escaping (`write_string_literal`) over UTF-8 bytes. They replace
+  `str::encode_utf16().cmp()` and `serde_json::to_string`, so both properties
+  can be proved on shipped code and neither rests on a dependency.
+* Pearlite contracts on those functions, behind `cfg(creusot)`, written
+  against creusot-std 0.15.0.
+* `verification/creusot`: a harness crate that includes `src/jcs_core.rs` by
+  path, with two true controls and two false controls
+  (`src/controls.rs`, feature `false-control`).
+* `verification/verus/jcs_model.rs`: a Verus model of the same definitions.
+  It is a separately written model, so a Verus result on it is not a proof of
+  the production code, and it is not a second independent witness: one author,
+  one specification, SMT solvers on both sides (policy §1.2).
+
+Statements proved or to be proved, quoted:
+
+* *Order.* `cmp_utf16(a, b)` returns `Equal` only if `a@ == b@`, `Less` only if
+  `key_less(a@, b@)`, `Greater` only if `key_less(b@, a@)`, where `key_less` is
+  lexicographic order on bytes after the permutation `order_key` (it moves
+  `F0..=F4` below `EE` and `EF`).
+* *Escaping.* After `write_string_literal(s, out)`, `out` is its old value
+  followed by `string_literal(s@)`: a quote, each byte's `escaped_byte`, a quote.
+
+[cols="3,3,3,1,3",options="header"]
+|===
+|Obligation |Creusot / Pearlite scope |Verus scope |Status |Reason / evidence
+
+|J-1 `cmp_utf16` meets its contract, terminates and cannot panic
+|Creusot on `src/jcs_core.rs::cmp_utf16` and `utf16_order_key`; Pearlite
+`order_key`, `key_less_at`, `key_less`
+|`cmp_utf16_model` in the model (re-implementation)
+|`OPEN`
+|Not run: no Creusot or Verus image. Contracts parse (see receipt below).
+
+|J-2 `key_less` is a strict total order on byte strings (irreflexive,
+asymmetric, transitive, total)
+|Pearlite lemmas `order_key_injective`, `key_less_irreflexive`,
+`key_less_asymmetric`, `key_less_transitive`, `key_less_total`
+|Proof functions V-1a to V-1e
+|`OPEN`
+|Not run. Lemma bodies are empty on the Creusot side and may need proof
+terms once the solver is tried.
+
+|J-3 `key_less` is UTF-16 code-unit order on well-formed UTF-8 (RFC 8785 §3.2.3)
+|Not stated in Pearlite yet: creusot-std's `char::to_utf8` is opaque, so the
+statement needs a first-party model of UTF-8 and UTF-16 encoding
+|V-6, not written
+|`TESTED`
+|`jcs_core::tests`: every scalar value (1,112,064) against 29 boundary values
+in both orders, and all 1,111 strings of up to 3 characters over 10 boundary
+characters pairwise, against `encode_utf16().cmp()`. Bounded: single
+characters against a boundary set, and short strings; not all pairs of strings.
+
+|J-4 `write_string_literal` meets its contract, terminates and cannot panic
+|Creusot on `write_string_literal`, `write_escaped_byte`, `hex_digit_byte`;
+Pearlite `escaped_byte`, `unicode_escape`, `hex_digit`, `escaped_bytes`,
+`string_literal`
+|`escaped_byte`, `escaped_bytes`, `string_literal` in the model; no executable
+model of the writer
+|`OPEN`
+|Not run.
+
+|J-5 `escaped_byte` is the RFC 8785 §3.2.2.2 table
+|The Pearlite definition is the specification; agreement with the RFC is by
+reading
+|Same definition in the model (`hex_digit` is arithmetic there, by cases in
+Pearlite)
+|`TESTED`
+|`every_scalar_value_escapes_as_before`: exhaustive over all 1,112,064 scalar
+values against serde_json 1.x, which the RFC 8785 vectors already exercised.
+The domain is complete for one character; longer strings follow from the
+writer being per byte, which is J-4.
+
+|J-6 Members are written in strictly increasing `key_less` order
+|Creusot on `src/jcs_core.rs::strictly_increasing`: when it returns `true`,
+every adjacent pair of keys is in `key_less` order. `write_object_jcs` sorts
+with `slice::sort_by`, then refuses with `CanonicalizationError::MemberOrder`
+unless that check passes (owner ruling of 2026-12-01). The three lines of
+`write_object_jcs` that call the check and write in slice order are not in
+Creusot's scope (they handle `serde_json::Map`) and are read, not proved
+|V-5, not written
+|`OPEN`
+|Not run. The order no longer rests on the sort: A-3 now covers only that the
+sorted slice is a permutation of the map's members. `TESTED` evidence:
+`strictly_increasing_refuses_disorder_and_repeats`,
+`test_member_order_is_certified_not_trusted` (must-fail controls, 9 cases); 2
+planted mutants of the check fail the tests.
+
+|J-7 Byte determinism: `to_jcs` output depends only on the value, not on
+map iteration order
+|Follows from J-2 (one sorted arrangement of distinct keys), J-6 and A-1
+|V-3 (literal only), V-5 not written
+|`OPEN`
+|Not run. `TESTED` evidence: `test_insertion_order_does_not_matter`, proptests
+in `tests/proven_properties.rs` (sampled).
+
+|J-8 Idempotence: `to_jcs(parse_jcs(to_jcs(v))) == to_jcs(v)`
+|Statement over `to_jcs` and `parse_jcs`; needs A-1 and A-2
+|V-4 proves it from the round-trip hypothesis only
+|`OPEN`
+|Not run. `TESTED` evidence: canonical idempotence proptests on the strict
+input domain (sampled).
+
+|J-9 Number rendering over finite binary64, including that the integer fast
+path gives the bytes ECMAScript `Number::toString` gives
+|`write_number_jcs`: integers in ±(2^53−1) through `i64::to_string`, every
+other number through ryu-js. Owner ruling of 2026-12-02: keep the fast path
+and prove it relative to A-2 and A-4. The statement to prove: for a safe
+integer, its decimal numeral equals the ECMAScript rendering of the equal
+double. Not written yet; it needs the two boundary contracts first
+|Not modelled
+|`TESTED`
+|Fast path against the ryu-js path, same integer, byte for byte.
+`tests/integer_rendering.rs` (in the suite): exhaustive for magnitudes up to
+2^17, ±8 around every power of two and ten, 200,000 sampled. A wider run on
+2026-12-02 (scratch program, ryu-js 1.0.3, rustc 1.99.1, not committed):
+exhaustive for magnitudes up to 2^26 (134,217,729 values), ±64 around the
+same boundaries (18,448), 200,000,000 sampled with xorshift64 seed
+`0x9E3779B97F4A7C15`; all equal. The domain has about 1.8e16 values, so this
+is sampled. Speed in that run: 26.0 against 43.8 ns per value on integers
+uniform over the range, 17.3 against 53.6 on 0..100000 (one machine, one
+run). Other numbers: RFC 8785 Appendix B vectors and a proptest over random
+bit patterns (`tests/rfc8785.rs`). Rests on A-2 and A-4.
+|===
+
+Trust boundaries for this section (policy §1.1):
+
+[cols="1,4,1",options="header"]
+|===
+|Id |Assumption |Status
+|A-1 |serde_json 1.x: `Value`, `Map` (distinct keys, `keys()` yields each
+once), `Number::as_i64`, `as_u64`, `as_f64`; and its tokenizer for the reader |`ASSUMED`
+|A-2 |ryu-js 1.0.x `Buffer::format_finite` returns ECMAScript
+`Number::toString` for every finite double |`ASSUMED`
+|A-3 |Rust std `slice::sort_by` returns a permutation of its input (the order is
+checked afterwards, see J-6) |`ASSUMED`
+|A-4 |Rust std `i64::to_string` is the decimal numeral |`ASSUMED`
+|A-5 |A Rust `str` is well-formed UTF-8 (language invariant) |`ASSUMED`
+|===
+
+Receipt for what was executed (2026-12-01, this section's change):
+
+* `cargo test --manifest-path verification/creusot/Cargo.toml`: pearlite-syn
+  0.15.0 parses all 37 contract terms in `src/jcs_core.rs` and all 4 in
+  `verification/creusot/src/controls.rs`; three malformed terms are refused.
+  This is a syntax check. It does not type-check the contracts.
+* `cargo test --locked --lib jcs_core`: 6 differential tests pass; 5 planted
+  mutants of `src/jcs_core.rs` each fail at least one of them.
+* rustc 1.99.1. No Creusot, Why3, Verus, Z3 or CVC5 was run.
+
+Census for this section: 9 obligations. `PROVEN` 0, `PROVEN-WITH-AXIOMS` 0,
+`TESTED` 3 (J-3, J-5, J-9), `ASSUMED` 0, `OPEN` 6. Assumptions: 5, all `ASSUMED`.
+
+== `src/strict.rs`, `src/ijson.rs` and `src/ijson_core.rs`: the reader
+
+Same state as the section above: *no verifier has been run*, every proof row
+is `OPEN`, no grade is claimed. This section refines the plan table for
+`parse_jcs` earlier in this file; where the two differ, this one is current.
+
+What exists:
+
+* `src/ijson_core.rs`: the noncharacter predicate and the safe-integer
+  predicates, dependency-free, with Pearlite contracts behind `cfg(creusot)`
+  and included by path in `verification/creusot`. `is_noncharacter` now uses
+  `% 0x10000` instead of `& 0xFFFF`, so the contract needs no bit-vector
+  reasoning.
+* `verification/verus/reader_model.rs`: a Verus model of the predicates, of
+  bounded traversal and of duplicate-key rejection. A model, not the
+  production code, and not a second independent witness (policy §1.2).
+
+Why the rest is not annotated in place: `StrictVisitor` implements
+`serde::de::Visitor` and is driven by `serde_json::Deserializer`, and
+`validate_value` recurses over `serde_json::Value`. Creusot needs a contract
+for that protocol and a logical model of `Value` and `Map` before any of those
+functions can carry a meaningful postcondition. Both are trust boundaries
+(A-1), so the model has to be written as `#[trusted]` specifications and
+recorded as `ASSUMED`. That work is the next action for R-3 to R-6.
+
+[cols="3,3,3,1,3",options="header"]
+|===
+|Obligation |Creusot / Pearlite scope |Verus scope |Status |Reason / evidence
+
+|R-1 `is_noncharacter` returns exactly the 66 noncharacters, terminates,
+cannot panic
+|Creusot on `src/ijson_core.rs::is_noncharacter`; Pearlite `noncharacter`,
+`noncharacter_listed`, lemma `noncharacter_matches_the_list`
+|`noncharacter`, `noncharacter_listed`, proof `noncharacter_matches_the_list`
+|`TESTED`
+|Proof not run. `noncharacters_are_the_66_listed_ones` is exhaustive over
+0..=0x20FFFF, which contains every code point, plus four larger values; 3
+planted mutants fail it.
+
+|R-2 `is_safe_i64` and `is_safe_u64` decide ±(2^53−1)
+|Creusot on both; Pearlite `safe_integer`
+|`safe_integer`, proof `safe_integer_is_below_two_to_the_53`
+|`TESTED`
+|Proof not run. Boundary test `safe_integer_boundaries` (11 values, not
+exhaustive); 2 planted mutants fail it.
+
+|R-3 Termination of `validate_value` with variant on the value, and the
+bound: a container at depth `MAX_DEPTH` (128) is refused
+|Variant and contract on `ijson::validate_value`; needs the `Value` model (A-1)
+|`accepts` with `decreases tree`; the exact-bound lemma is not written
+|`TESTED`
+|Proof not written on the production function. Tests:
+`constructed_values_are_depth_bounded_before_serialization`,
+`binary64_reader_array_nesting_boundary`.
+
+|R-4 Duplicate rejection before insertion, at any depth
+|Contract on `StrictVisitor::visit_map`: an error is returned before
+`map.insert` when `map.contains_key(&key)`; needs the `MapAccess` protocol (A-1)
+|`read_keys` and proof `read_keys_accepts_exactly_distinct`
+|`TESTED`
+|Proof not run and not written on the production function. Tests in
+`strict.rs`, `tests/binary64_reader.rs` and the duplicate-key proptests.
+
+|R-5 Panic-freedom of `parse_jcs`, `parse_json`, the visitor and
+`validate_value`
+|Creusot on those entry points, relative to A-1
+|Not modelled
+|`OPEN`
+|Not run. `check_integer_tokens` indexes `bytes[i]` under the precondition
+that the text already parsed; the precondition holds at its two call sites but
+is not stated as a contract. Option: make the scan total by bounds-checking,
+which removes the precondition.
+
+|R-6 Accepted language is the JSON grammar restricted to I-JSON and finite
+binary64
+|Contract on `parse_jcs` against a grammar model
+|Grammar model, not written
+|`OPEN`
+|Not started. The grammar is serde_json's (A-1).
+
+|R-7 Under a build where another crate enables `serde_json/arbitrary_precision`
+the strict readers refuse to parse
+|None: a property of the dependency graph, not of this code alone
+|None
+|`TESTED`
+|`tests/feature_unification.rs`, run in both configurations (pull request
+50). Without that change the readers emit a number as an object.
+|===
+
+Trust boundary added by this section:
+
+[cols="1,4,1",options="header"]
+|===
+|Id |Assumption |Status
+|A-6 |serde 1.x `Visitor`, `MapAccess` and `SeqAccess` protocol as driven by
+serde_json 1.x: `deserialize_any` calls exactly one `visit_*`; `next_key`
+yields each member name once, in order, with escapes decoded; the recursion
+limit refuses the 128th nested container; `end()` refuses trailing text |`ASSUMED`
+|A-7 |serde_json is built without `arbitrary_precision` (checked at run time,
+see R-7) |`ASSUMED`
+|===
+
+Receipt for what was executed (2026-12-01): `cargo test --locked --lib
+ijson_core` (2 tests pass; 5 planted mutants each fail one), `cargo test
+--manifest-path verification/creusot/Cargo.toml` (pearlite-syn 0.15.0 parses
+7 contract terms in `src/ijson_core.rs` and 6 in `controls.rs`), rustc 1.99.1.
+No Creusot, Why3, Verus, Kani, Z3 or CVC5 was run.
+
+Census for this section: 7 obligations. `PROVEN` 0, `PROVEN-WITH-AXIOMS` 0,
+`TESTED` 5 (R-1, R-2, R-3, R-4, R-7), `ASSUMED` 0, `OPEN` 2 (R-5, R-6).
+Assumptions: 2, both `ASSUMED`.
+
+Whole ledger, the two sections J and R: 16 obligations. `PROVEN` 0,
+`PROVEN-WITH-AXIOMS` 0, `TESTED` 8, `ASSUMED` 0, `OPEN` 8. Assumptions: 7.
+
+== `src/profile.rs`, `src/records.rs`, `src/jsonld.rs` and `src/framing_core.rs`: profiles and framing
+
+Owner ruling of 2026-12-02: beta covers every ledger surface, so these
+modules carry obligations too. *No verifier has been run.*
+
+`src/framing_core.rs` holds the two byte-level decisions these modules make,
+dependency-free and included by path in `verification/creusot`:
+`matches_canonical` (is the input the canonical bytes, optionally plus one
+line feed) and `line_end` (where the current line stops). `profile.rs` and
+`records.rs` now call them. Everything else in the three modules is
+composition over `parse_json_bytes` and `to_jcs`, which are the reader and
+writer sections above.
+
+[cols="3,3,3,1,3",options="header"]
+|===
+|Obligation |Creusot / Pearlite scope |Verus scope |Status |Reason / evidence
+
+|F-1 `matches_canonical(input, canonical, allow)` is true exactly when
+`input` is `canonical`, or `allow` holds and `input` is `canonical` followed
+by one `0x0A`
+|Creusot on `matches_canonical` and `prefix_equal`
+|Not modelled
+|`TESTED`
+|Proof not run. `matches_canonical_as_before`: all pairs of the 364 byte
+strings of length up to 5 over three bytes, both settings, against the
+previous rule; 2 planted mutants fail.
+
+|F-2 `line_end(input, start)` is the first `0x0A` at or after `start`, or
+the length
+|Creusot on `line_end`
+|Not modelled
+|`TESTED`
+|Proof not run. `line_end_is_the_first_line_feed`: every start in the same
+364 strings; `splitting_is_unchanged`: 3,280 inputs against the previous
+splitter; 2 planted mutants fail.
+
+|F-3 `classify` returns `Canonical` exactly for the bytes the profile
+defines: library = `to_jcs(v)`, estate file = `to_jcs(v)` plus one line
+feed, tolerant = either; invalid input is an error, never a verdict
+|Contract on `profile::classify`, relative to the reader and writer
+contracts and F-1. Needs `IJsonError` and `Value` in scope (A-1)
+|Not modelled
+|`TESTED`
+|Not written. Tests: `tests/profile.rs`, unit tests in `profile.rs`.
+
+|F-4 `Records::parse` yields the lines between line feeds in order, and
+fails at the first empty line with its one-based number
+|Contract on `Records::parse` using F-2. Needs `Vec<&[u8]>` and range
+indexing contracts from creusot-std
+|Not modelled
+|`TESTED`
+|Not written. Tests: `splitting_is_unchanged`, `tests/records.rs`.
+
+|F-5 `canonicalize_records` is each record's canonical bytes followed by one
+line feed, concatenated; `classify_records` is equality with that
+|Contract on both, relative to F-3 and F-4
+|Not modelled
+|`TESTED`
+|Not written. Tests: `tests/records.rs`, unit tests in `records.rs`.
+
+|F-6 `canonicalize_jsonld_document` is `canonicalize_bytes` and reads
+nothing else (no context fetch, no network)
+|Contract: result equals `canonicalize_bytes(input)`. The absence of network
+access is by inspection of one line, and `supports_rdf_dataset_canonicalization`
+is the constant `false`
+|Not modelled
+|`TESTED`
+|Not written. Tests: `tests/jsonld.rs`.
+|===
+
+Census for this section: 6 obligations. `PROVEN` 0, `PROVEN-WITH-AXIOMS` 0,
+`TESTED` 6, `ASSUMED` 0, `OPEN` 0. Under the beta gate `TESTED` blocks the
+tag exactly as `OPEN` does.
+
+== `src/bin/ijson-jcs.rs`: the command-line tool
+
+In scope for beta by the same ruling. Nothing is written yet, by agreement
+with the hub: the `std::fs` and `std::io` boundary specification is held
+until the first Creusot run shows how such contracts must be written.
+
+[cols="3,3,1,3",options="header"]
+|===
+|Obligation |Creusot / Pearlite scope |Status |Reason / next action
+
+|C-1 A read never returns more than `--max-bytes` bytes and refuses an input
+of `limit + 1` bytes or more
+|`read_bounded`, relative to `Read::take` and `read_to_end` (boundary A-8)
+|`TESTED`
+|`input_limits_are_enforced_at_the_boundary` and counted boundary tests.
+
+|C-2 The exit status is the documented function of the per-file verdicts: 0
+all canonical or fixed, 1 some not canonical and none invalid, 2 otherwise,
+including write failures and usage errors
+|`run`, `files_command`, `records_command`, `stdin_command`, `main`
+|`TESTED`
+|`tests/cli.rs`, including unwritable stdout and stderr (pull request 50).
+
+|C-3 `fix` never installs bytes the strict profile would refuse
+|`files_command`, `records_command`
+|`TESTED`
+|`fix_refuses_to_install_output_outside_the_strict_token_profile`.
+
+|C-4 Replacement is atomic absent a concurrent writer; no temporary file
+is left on any failure path; permission bits are kept
+|`atomic_replace`, relative to A-8. Not a lock: the code says so, and a
+concurrent or hostile writer is outside the statement
+|`TESTED`
+|Unix tests in `tests/cli.rs` and `tests/proven_mutation_kills.rs`.
+
+|C-5 `fix` refuses symlinks, non-regular files, read-only files and, on
+Unix, hard-linked files, before opening the target
+|`fix_permissions`, relative to A-8
+|`TESTED`
+|`fix_refuses_links_and_read_only_files_without_mutating_targets` (Unix).
+|===
+
+[cols="1,4,1",options="header"]
+|===
+|Id |Assumption |Status
+|A-8 |Rust std `fs` and `io` on the supported platforms. To be written as a
+boundary specification naming, at least: `rename` within one directory is
+atomic (POSIX; Windows semantics differ and must be stated separately);
+`create_new` is exclusive; `symlink_metadata` does not follow links; `nlink`
+on Unix; `Read::take` bounds a read; standard streams ignore `SIGPIPE` and
+report `EPIPE` as an error. Not yet written |`ASSUMED`
+|===
+
+Census for this section: 5 obligations, all `TESTED`. One assumption, `ASSUMED`,
+whose specification is not yet written.
+
+== Tests, fixtures and benchmarks: oracles, generators, evidence boundaries
+
+Owner ruling of 2026-12-02: specify, do not prove. No proof about test code
+is planned. Each line says what the oracle is, how inputs are produced and
+what a pass does and does not show.
+
+[cols="2,3,3,3",options="header"]
+|===
+|File |Oracle |Inputs |A pass shows
+
+|`tests/rfc8785.rs`
+|RFC 8785 Appendix B expected strings
+|The appendix's binary64 bit patterns, fixed
+|Agreement on those vectors only
+
+|`tests/binary64_reader.rs`
+|Round trip: `parse_jcs(to_jcs(x))` has the bits of `x`; fixed cases for
+duplicates, depth and tokens
+|Fixed cases; one proptest over `any::<u64>()` bit patterns, default case count
+|Sampled round trip; not all 2^64 patterns
+
+|`tests/integer_rendering.rs`
+|The ryu-js path for the equal double
+|Exhaustive to 2^17, boundary neighbourhoods, 200,000 from a fixed seed
+|J-9 on those values
+
+|`tests/properties.rs`
+|Self-consistency (idempotence, whitespace invariance, no panic)
+|proptest, 512 cases, generators for values and arbitrary bytes up to 4,096
+|Sampled; the file states it is not a proof
+
+|`tests/proven_properties.rs`
+|Self-consistency over every public entry point and CLI command
+|proptest with the fixed seed `support::SEED`, at least 100 cases each
+|Sampled, replayable; counted by the coverage gate
+
+|`tests/proven_vectors.rs`
+|Expected outputs pinned by SHA-256, with exit status and a required phrase
+|Fixed vectors
+|Those vectors; a re-pin must still match status and phrase
+
+|`tests/proven_mutation_kills.rs`
+|Hand-written expected values
+|Fixed cases, each naming the mutant it kills
+|That those mutants die; not mutation adequacy in general
+
+|`tests/conformance.rs`, `tests/profile.rs`, `tests/records.rs`,
+`tests/jsonld.rs`, `tests/cli.rs`
+|Hand-written expected verdicts, bytes and exit codes
+|Fixed cases; some are Unix or Linux only
+|Those cases on the platforms that run them
+
+|`tests/feature_unification.rs`
+|Invariants that hold with and without `serde_json/arbitrary_precision`
+|Fixed cases, run in both configurations
+|R-7 on those inputs
+
+|`tests/pipeline.rs`, `tests/standards_pin.rs`
+|The pinned standards revision, its contract and receipts
+|Repository files
+|Internal agreement of the pin; nothing about the library's behaviour
+
+|Unit tests in `src/jcs_core.rs`, `src/ijson_core.rs`, `src/framing_core.rs`
+|The previous implementation (differential), or the Unicode list
+|Exhaustive over stated finite domains
+|Equality with the old behaviour on those domains; the old behaviour is not
+itself proved
+
+|`tests/fixtures/ecmascript-oracle.mjs`
+|A JavaScript engine's `JSON.stringify`
+|Not read for this ledger
+|Not assessed here
+
+|`benches/jcs.rs`
+|A checksum per workload; timings are measurements
+|Four frozen workloads, 2,000 iterations, 9 repetitions
+|That the workload ran correctly. No performance claim without a baseline
+|===
+
+Whole ledger after this section: J 9, R 7, F 6, C 5: 27 obligations.
+`PROVEN` 0, `PROVEN-WITH-AXIOMS` 0, `TESTED` 19, `ASSUMED` 0, `OPEN` 8.
+Assumptions: 8, all `ASSUMED`. The plan table for `parse_jcs` earlier in this
+file predates these sections and is not counted twice.
 
 Canonical policy: metadatastician/standards `3-practice/PROOF-POLICY.adoc`.

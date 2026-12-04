@@ -1,0 +1,17 @@
+// SPDX-License-Identifier: CC-BY-SA-4.0
+= ijson-jcs changelog
+
+== Unreleased (before any 0.1 tag)
+
+=== Breaking
+
+* `CanonicalizationError` has a new variant, `MemberOrder`. The enum is not
+  `#[non_exhaustive]`, so a `match` over it without a wildcard arm stops
+  compiling. Owner ruling of 2026-12-01.
+
+=== Changed
+
+* `to_jcs` no longer trusts the sort for member order. After sorting an
+  object's members it checks that their keys are strictly increasing in
+  UTF-16 code-unit order, and returns `CanonicalizationError::MemberOrder`
+  otherwise. No input is known to produce that error.

@@ -67,8 +67,11 @@
 #![allow(clippy::needless_doctest_main)]
 
 mod error;
+mod framing_core;
 mod ijson;
+mod ijson_core;
 mod jcs;
+mod jcs_core;
 mod jsonld;
 mod profile;
 mod records;

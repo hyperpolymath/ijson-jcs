@@ -277,3 +277,64 @@ fn temporary_name_too_long_is_reported_as_the_os_error() {
     let _ = fs::remove_dir_all(&base);
     assert_eq!(outcome, (Some(2), true), "{stdout}");
 }
+
+/// jcs_core.rs: the two-character escapes for U+0008 and U+000C, which no
+/// other counted vector contains, beside every other escape class.
+#[test]
+fn every_escape_class_is_written() {
+    let value = Value::String("\u{8}\u{c}\t\n\r\u{0}\u{1f}\"\\/\u{7f}\u{e9}".into());
+    assert_eq!(
+        text(&to_jcs(&value).unwrap()),
+        "\"\\b\\f\\t\\n\\r\\u0000\\u001f\\\"\\\\/\u{7f}\u{e9}\""
+    );
+}
+
+/// jcs_core.rs `cmp_utf16`: keys that are prefixes of one another, mixed with
+/// keys whose UTF-16 order differs from their UTF-8 byte order, so the sort
+/// compares in both directions and decides by length as well as by byte.
+#[test]
+fn prefix_keys_and_reordered_keys_sort_together() {
+    let mut expected = Vec::new();
+    // UTF-16 order of the first code unit: 'a' < U+10000 (D800) < U+FFE0.
+    for prefix in ["a", "\u{10000}", "\u{ffe0}"] {
+        for length in 0..14 {
+            expected.push(format!("{prefix}{}", "a".repeat(length)));
+        }
+    }
+    let object: serde_json::Map<String, Value> = expected
+        .iter()
+        .map(|key| (key.clone(), Value::Null))
+        .collect();
+    let want = format!(
+        "{{{}}}",
+        expected
+            .iter()
+            .map(|key| format!("\"{key}\":null"))
+            .collect::<Vec<_>>()
+            .join(",")
+    );
+    assert_eq!(text(&to_jcs(&Value::Object(object)).unwrap()), want);
+}
+
+/// framing_core.rs `prefix_equal`: an input of the same length as its
+/// canonical form, differing only in member order, is valid and not
+/// canonical under every profile.
+#[test]
+fn same_length_reordering_is_not_canonical() {
+    use ijson_jcs::{CanonicalProfile, Conformance, classify};
+    for profile in [
+        CanonicalProfile::LibraryBytes,
+        CanonicalProfile::EstateFile,
+        CanonicalProfile::Tolerant,
+    ] {
+        assert_eq!(
+            classify(br#"{"b":1,"a":2}"#, profile).unwrap(),
+            Conformance::NotCanonical,
+            "{profile}"
+        );
+    }
+    assert_eq!(
+        classify(b"{\"b\":1,\"a\":2}\n", CanonicalProfile::EstateFile).unwrap(),
+        Conformance::NotCanonical
+    );
+}

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // SPDX-FileCopyrightText: 2026 Hyperpolymath Estate
 = Releasing ijson-jcs
-:revdate: 2026-11-30
+:revdate: 2026-12-02
 
 Owner ruling of 2026-11-30. Only the owner merges, tags, signs and publishes.
 
@@ -32,6 +32,49 @@ commit kyq may already pin; it does not change what kyq consumes.
 . The release notes state that the proofs in `verification/PROOF-STATUS.adoc`
   are still `OPEN` (no Creusot, Verus or Kani result exists), and that tests
   are empirical evidence, not proof.
+
+== What "beta" means
+
+Owner ruling of 2026-12-01: beta needs real proofs. A *beta* is a signed tag
+`v0.1.0-beta.N` plus a GitHub pre-release. As for a preview, only the owner
+tags, signs and publishes, and nothing is published to crates.io by this gate.
+
+The preview gate lets the release notes say the proofs are `OPEN`. The beta
+gate does not.
+
+== Beta gates (all must hold on the tagged commit)
+
+. Every preview gate above, except gate 4, which gates 3 to 6 below replace.
+. No known soundness hole is open: no input for which the library or CLI
+  emits wrong canonical bytes, accepts non-I-JSON, panics, or reports a
+  wrong exit status. Each hole found has a must-fail test in the tree.
+. The proof gate passes on the tagged commit: `scripts/proofs/gate.sh`, run
+  from a prover image pinned by digest from `hyperpolymath/prover-images`,
+  never from a toolchain installed ad hoc. The gate requires a non-empty
+  production scope included by path, a true control the verifier accepts and
+  false controls it refuses by name, and writes a receipt holding the commit,
+  the image digest, the invocation and the sha256 of every input. The receipt's
+  `commit` equals the tagged commit and its `verifier` is not `stub`.
+. Owner ruling of 2026-12-02 (the strictest option): in
+  `verification/PROOF-STATUS.adoc` every obligation is `PROVEN`, with a
+  receipt, or `PROVEN` relative to `ASSUMED` boundaries the row names. No
+  obligation is `TESTED` or `OPEN` at a beta tag, and there is no
+  out-of-scope exception. `ASSUMED` is allowed only for a genuine third-party
+  trust boundary, and each `ASSUMED` row names its boundary specification:
+  the trusted contract, and the dependency and version it describes (policy
+  §1.1). A row never moves from `TESTED` or `OPEN` to `ASSUMED` in order to
+  pass this gate; first-party behaviour is proved or the tag waits.
+. Every trust boundary the proofs rest on is an `ASSUMED` row naming the
+  dependency and version (serde_json, ryu-js, Rust std). The release notes
+  repeat that list. The Verus model is reported as a model: it is not a proof
+  of the shipped code and not a second independent witness (policy §1.2).
+. The release notes give the row census with its denominator, per status
+  token, and never a percentage. Engineering proofs carry no Proof Witness
+  Grade.
+
+The proof gate is not wired to a workflow yet: no Creusot or Verus image
+exists. Until one does, CI runs only the contract syntax check and the gate's
+self-test against stub verifiers, and neither is proof evidence.
 
 == Owner checklist
 

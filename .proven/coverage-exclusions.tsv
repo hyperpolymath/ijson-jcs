@@ -4,8 +4,8 @@
 # to the sha256 of its source lines (joined with LF): an edit to an excluded
 # line makes the entry stale and the gate fails until it is re-justified.
 # path	lines	sha256	kind	reason
-src/bin/ijson-jcs.rs	236	86afdf70a95436e883aa7fc5c06a2ab083719054438f1218d15ebdaf287b4bac	unreachable	implicit else of `if let Some(permissions)`: in fix mode permissions is always Some (check mode returned earlier)
-src/bin/ijson-jcs.rs	289	86afdf70a95436e883aa7fc5c06a2ab083719054438f1218d15ebdaf287b4bac	unreachable	same as line 236, in fix-jsonl
+src/bin/ijson-jcs.rs	230	86afdf70a95436e883aa7fc5c06a2ab083719054438f1218d15ebdaf287b4bac	unreachable	implicit else of `if let Some(permissions)`: in fix mode permissions is always Some (check mode returned earlier)
+src/bin/ijson-jcs.rs	278	86afdf70a95436e883aa7fc5c06a2ab083719054438f1218d15ebdaf287b4bac	unreachable	same as line 236, in fix-jsonl
 src/ijson.rs	188	2a44168318e224e1f830fe9ab620aa00dd4f7b3fb19ef4399abf59593cf0756d	unreachable	u64 at or below 2^53-1 is always also an i64, so the first branch takes it
 src/ijson.rs	192-195	afced9dbdd974f8cf35d6d3aedbcbd87996442c0cac6277c28ebd26722862bfc	unreachable	serde_json::Number cannot hold a non-finite double (Number::from_f64 refuses NaN and infinities)
 src/ijson.rs	205	28d86778615f6af47bb1bc4f40face756749768e5111f114cfa234a5060c25af	unreachable	implicit else after as_f64(): a serde_json::Number is always i64, u64 or f64

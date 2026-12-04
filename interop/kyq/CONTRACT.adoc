@@ -13,8 +13,12 @@ reference to `main`.
 
 . **Validation mode.** Any kyq entry point that touches canonical JSON parses
   in `ijson_jcs::JsonMode::Canonical`: UTF-8, no duplicate member names, no
-  lone surrogates, no noncharacters, numbers representable as IEEE 754 doubles,
-  integers within ±(2^53−1).
+  lone surrogates, no noncharacters, numbers read as IEEE 754 binary64 (RFC 8785).
+  An integer token beyond ±(2^53−1) is rounded to the nearest double
+  (`9007199254740993` canonicalises to `9007199254740992`), a nonzero token
+  that underflows (`1e-400`) reads as `0`, and one that overflows (`1e400`) is
+  refused. Exact large integers belong in strings. A constructed value holding
+  an integer beyond ±(2^53−1) is still refused (`UnsafeInteger`).
 . **Canonical bytes.** For the same logical value, kyq produces byte-equal
   output to `ijson_jcs::to_jcs(&value)`: UTF-8, members sorted by *UTF-16 code
   unit*, no insignificant whitespace, numbers per ECMAScript `JSON.stringify`.

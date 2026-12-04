@@ -34,7 +34,9 @@ case_() {
 
 case_ silence 0 "SUMMARY" '{ print }'
 case_ stale 1 "STALE exclusion" '$2 == "145" { $3 = "0000000000000000000000000000000000000000000000000000000000000000" } { print }'
-case_ uncovered 1 "UNCOVERED src/strict.rs:187" '!($1 == "src/strict.rs" && $2 == "187") { print }'
+utf8_line=$(awk -F'\t' '$1 == "src/jcs_core.rs" && $5 ~ /^bytes F5\.\.FF/ { print $2 }' "$real")
+[[ $utf8_line =~ ^[0-9]+$ ]]
+case_ uncovered 1 "UNCOVERED src/jcs_core.rs:$utf8_line" '!($1 == "src/jcs_core.rs" && $5 ~ /^bytes F5\.\.FF/) { print }'
 case_ unused 1 "UNUSED-EXCLUSION src/lib.rs:999" '{ print } END { print "src/lib.rs", "999", "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855", "unreachable", "past end of file" }'
 case_ malformed 1 "MALFORMED exclusion" '{ print } END { print "src/lib.rs", "1", "x", "maybe", "" }'
 

@@ -42,10 +42,10 @@
 // changing the canonical output for their manifest format.
 
 use serde_json::Value;
-use std::cmp::Ordering;
 
 use crate::error::CanonicalizationError;
 use crate::ijson::{self, SAFE_INT_MAX, SAFE_INT_MIN, SAFE_UINT_MAX};
+use crate::jcs_core;
 
 /// Canonicalize a JSON value to JCS format (RFC 8785)
 ///
@@ -150,16 +150,9 @@ pub(crate) fn es_number_to_string(f: f64) -> Result<String, CanonicalizationErro
     Ok(ryu_js::Buffer::new().format_finite(f).to_owned())
 }
 
-/// Write a string in JCS format
-///
-/// Uses serde_json's RFC 8259 compliant string escaping.
+/// Write a string in JCS format (RFC 8785 §3.2.2.2).
 fn write_string_jcs(s: &str, out: &mut Vec<u8>) {
-    // serde_json::to_string produces RFC 8259 compliant string escaping
-    // which matches JCS requirements for the code points we care about
-    let escaped = serde_json::to_string(s).expect("String is always serializable");
-    // The escaped string will be in quotes, but we want just the content
-    // Actually, serde_json::to_string on a string value returns the quoted string
-    out.extend_from_slice(escaped.as_bytes());
+    jcs_core::write_string_literal(s.as_bytes(), out);
 }
 
 /// Write an array in JCS format
@@ -175,48 +168,46 @@ fn write_array_jcs(arr: &[Value], out: &mut Vec<u8>) -> Result<(), Canonicalizat
     Ok(())
 }
 
-/// Write an object in JCS format with keys sorted by UTF-16 code unit order
+/// Write an object in JCS format, members in UTF-16 code-unit order of
+/// their keys (RFC 8785 §3.2.3).
+///
+/// The order is not taken on trust from the sort: after sorting, the keys
+/// are checked to be strictly increasing, and anything else is an error.
+/// A strictly increasing sequence under a total order is the one sorted
+/// arrangement of its keys, so output written here is in canonical order.
 fn write_object_jcs(
     map: &serde_json::Map<String, Value>,
     out: &mut Vec<u8>,
 ) -> Result<(), CanonicalizationError> {
-    // Collect keys and sort by UTF-16 code unit order
-    let mut keys: Vec<&String> = map.keys().collect();
-    sort_keys_utf16(&mut keys);
+    let mut members: Vec<(&[u8], &Value)> = map
+        .iter()
+        .map(|(key, value)| (key.as_bytes(), value))
+        .collect();
+    // The comparison never ties on distinct keys, and the keys of one object
+    // are distinct, so the result does not depend on the sort being stable.
+    members.sort_by(|a, b| jcs_core::cmp_utf16(a.0, b.0));
+    certify_member_order(&members)?;
 
     out.push(b'{');
-    for (i, key) in keys.iter().enumerate() {
+    for (i, (key, value)) in members.iter().enumerate() {
         if i > 0 {
             out.push(b',');
         }
-
-        // Write the key (with quotes and escaping via serde_json)
-        let key_str = serde_json::to_string(key).expect("Key is always serializable");
-        out.extend_from_slice(key_str.as_bytes());
+        jcs_core::write_string_literal(key, out);
         out.push(b':');
-
-        // Write the value
-        write_canonical(&map[*key], out)?;
+        write_canonical(value, out)?;
     }
     out.push(b'}');
     Ok(())
 }
 
-/// Sort string keys by UTF-16 code unit order as required by JCS (RFC 8785)
-///
-/// JCS specifies: "Recursively sort the members of all objects by the
-/// UTF-16 code unit order of their keys."
-///
-/// This is NOT the same as simple string comparison for non-ASCII keys.
-/// For ASCII-only keys (which is the common case), this behaves the same
-/// as lexicographic comparison.
-fn sort_keys_utf16(keys: &mut [&String]) {
-    keys.sort_by(|a, b| utf16_code_unit_cmp(a, b));
-}
-
-/// Compare two strings by UTF-16 code unit order
-fn utf16_code_unit_cmp(a: &str, b: &str) -> Ordering {
-    a.encode_utf16().cmp(b.encode_utf16())
+/// Refuse members whose keys are not strictly increasing in UTF-16 order.
+fn certify_member_order<V>(members: &[(&[u8], V)]) -> Result<(), CanonicalizationError> {
+    if jcs_core::strictly_increasing(members) {
+        Ok(())
+    } else {
+        Err(CanonicalizationError::MemberOrder)
+    }
 }
 
 #[cfg(test)]
@@ -224,6 +215,23 @@ mod tests {
     use super::*;
     use serde_json::json;
 
+    /// Must-fail control for the post-sort check: members that are not in
+    /// strictly increasing UTF-16 order are refused, never written.
+    #[test]
+    fn test_member_order_is_certified_not_trusted() {
+        let null = Value::Null;
+        let members = |keys: &[&'static str]| -> Vec<(&'static [u8], &Value)> {
+            keys.iter().map(|key| (key.as_bytes(), &null)).collect()
+        };
+        assert_eq!(certify_member_order(&members(&["a", "b"])), Ok(()));
+        for disorder in [&["b", "a"][..], &["a", "a"], &["\u{ffe0}", "\u{10000}"]] {
+            assert_eq!(
+                certify_member_order(&members(disorder)),
+                Err(CanonicalizationError::MemberOrder),
+                "{disorder:?}"
+            );
+        }
+    }
     #[test]
     fn test_keys_sorted_minimal_separators() {
         let value = json!({"b": 1, "a": {"z": true, "m": [1, 2, "x"]}, "c": null});

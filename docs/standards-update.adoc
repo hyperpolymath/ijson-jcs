@@ -97,6 +97,13 @@ updated in place on a rerun).
 to `.ci/` and the receipt for the candidate says `"verdict":"accepted"`. The
 pull request body names the credential used and whether the commit was signed.
 
+A real publish also refuses unless `STANDARDS_UPDATE_TOKEN`, `STANDARDS_SIGNING_KEY`
+and `STANDARDS_SIGNING_KEY_ID` are all provisioned (an unsigned proposal opened
+with the workflow token does not trigger CI). `--dry-run` needs none. After it
+opens or updates a proposal it closes every other open `standards/proposal-*`
+pull request as superseded, so proposals cannot be merged out of order. The
+receipt used is the newest one for the revision.
+
 == Verification
 
 `scripts/standards/verify.sh` is the gate. For one revision it runs, in order:

@@ -224,6 +224,12 @@ pub enum CanonicalizationError {
     /// Output buffer error
     #[error("Output buffer error")]
     BufferError,
+
+    /// After sorting, the members of an object were not in strictly
+    /// increasing UTF-16 code-unit order of their keys. The canonical writer
+    /// checks this instead of trusting the sort; it is not expected to occur.
+    #[error("Object members are not in canonical order after sorting (internal check)")]
+    MemberOrder,
 }
 
 impl CanonicalizationError {

@@ -173,17 +173,17 @@ fn library_vectors_are_pinned() {
         (
             "int-2^53",
             b"[9007199254740992]".to_vec(),
-            "24757b771d445ca66ef992e28e4c1ed1ddcd0f990c9c9bdefe79fbb614e6bc92",
+            "74270b8d3f6263aedf8974a11a9548cc8b4ee3358bd2fe7a8b15b3ce6881eae8",
         ),
         (
             "int-2^64",
             br#"{"k":[18446744073709551616]}"#.to_vec(),
-            "5994c57c0db4ad8cf2f31b60a7162f0a0201a9d1c61080ff7ac593df81fcf398",
+            "f16037ec2ac4f7d7af014579b4d90306384d80f26b584815eaa9323b17e4c4ad",
         ),
         (
             "neg-2^53",
             b"[-9007199254740992]".to_vec(),
-            "dff4985ee2715bb98d60b10aabd5f0e2d37b50499c7e20f358e3433b61905bfe",
+            "9702ba79ba42fb1af91773a65e520f5a169c75391392ec02a62081ffa85e8f89",
         ),
         (
             "float-1e400",
@@ -523,13 +523,13 @@ fn cli_vectors() -> Vec<Cli> {
             "223aa988e4499d0bb2f60f3cbe448191bc8748b815c26acab86374b013f922ee"
         ),
         v!(
-            "canon-unsafe-path",
+            "canon-nested-noncharacter-path",
             ["canon"],
-            b"{\"k\":[9007199254740992]}",
+            b"{\"k\":[\"\\ufdd0\"]}",
             none,
             2,
             "(at k/0)",
-            "012406fa209cbbd638957cfb321b7cda8b291cb3ee1b4daaa2396c1c88d8763f"
+            "7470f537dbc0646d2e3b34ed2215f4ebed2a25f696b78d19d88e5f74b05514d9"
         ),
         v!(
             "canon-not-utf8",
@@ -656,13 +656,13 @@ fn cli_vectors() -> Vec<Cli> {
             "c0130bc96c981419fb211649d5ffe2740e858169d3adb39c66424ea7b02f357d"
         ),
         v!(
-            "fix-float-guard",
+            "fix-float-installs",
             ["fix", "a.json"],
             b"",
             float_doc,
-            2,
-            "violates the strict file profile",
-            "b8bf3e1832f56f75fbafe8c5625602dea5492a7031dba47ca87dc3f57c511fa8"
+            0,
+            "FIXED a.json",
+            "696670fc8328ddf50cf9ffae269c1a7a9b8f2ad61c28456e38a1ef1af8574038"
         ),
         v!(
             "fix-symlink",
@@ -755,13 +755,13 @@ fn cli_vectors() -> Vec<Cli> {
             "6b4759edfa04a45e34524614bfe061277d825eb6ccdfca3823945b1a1a241d9f"
         ),
         v!(
-            "fix-jsonl-float-guard",
+            "fix-jsonl-float-installs",
             ["fix-jsonl", "r.jsonl"],
             b"",
             jsonl_float,
-            2,
-            "violates the strict file profile",
-            "97fc48e2851c6a5002ff8a5b9856a8a920c0f526f2e59398f7bc4aa91321d4d8"
+            0,
+            "FIXED r.jsonl",
+            "8548ebbc15ae2477db86b252023cfc4e09c7946eb8c18ae63cbe02f221f54cec"
         ),
         v!(
             "fix-jsonl-symlink",

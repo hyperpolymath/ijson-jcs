@@ -35,6 +35,7 @@
 use std::fmt;
 
 use crate::error::IJsonError;
+use crate::framing_core;
 use crate::profile::{Conformance, canonicalize_bytes};
 
 /// Why a JSON Lines document is not a well-framed sequence of records.
@@ -94,18 +95,14 @@ impl<'a> Records<'a> {
     /// framing *finding*, which [`classify_records`] reports as
     /// [`Conformance::NotCanonical`], not a parse error.
     pub fn parse(input: &'a [u8]) -> Result<Self, FramingError> {
+        // Each line runs from `start` to the next line feed, or to the end of
+        // the input when the last line has none.
         let mut lines = Vec::new();
-        if !input.is_empty() {
-            let mut start = 0;
-            for (index, byte) in input.iter().enumerate() {
-                if *byte == b'\n' {
-                    lines.push(&input[start..index]);
-                    start = index + 1;
-                }
-            }
-            if start < input.len() {
-                lines.push(&input[start..]);
-            }
+        let mut start = 0;
+        while start < input.len() {
+            let end = framing_core::line_end(input, start);
+            lines.push(&input[start..end]);
+            start = end + 1;
         }
         for (index, line) in lines.iter().enumerate() {
             if line.is_empty() {
@@ -207,7 +204,7 @@ mod tests {
             (b"\n", "INVALID"),
             (b"{\"a\":1}\n{\"b\":\n", "INVALID"),
             (b"{\"a\":1}\n{\"a\":1,\"a\":2}\n", "INVALID"),
-            (b"[18446744073709551616]\n", "INVALID"),
+            (b"[1e400]\n", "INVALID"),
             (b"1\n2\n", "CANONICAL"),
         ];
         for (input, want) in cases {
@@ -267,6 +264,53 @@ mod tests {
         for record in records(&canonical).unwrap().iter() {
             let value = crate::parse_json_bytes(record, crate::JsonMode::Strict).unwrap();
             assert!(crate::to_jcs(&value).is_ok());
+        }
+    }
+
+    /// The splitter agrees with the previous one (split at every line feed,
+    /// keep a final unterminated line) on every byte string of length up to
+    /// 7 over `{a, LF, CR}`: 3,280 inputs.
+    #[test]
+    fn splitting_is_unchanged() {
+        fn reference(input: &[u8]) -> Vec<&[u8]> {
+            let mut lines = Vec::new();
+            let mut start = 0;
+            for (index, byte) in input.iter().enumerate() {
+                if *byte == b'\n' {
+                    lines.push(&input[start..index]);
+                    start = index + 1;
+                }
+            }
+            if start < input.len() {
+                lines.push(&input[start..]);
+            }
+            lines
+        }
+        let mut inputs = vec![Vec::new()];
+        let mut last = inputs.clone();
+        for _ in 0..7 {
+            let mut next = Vec::new();
+            for prefix in &last {
+                for byte in *b"a\n\r" {
+                    let mut s = prefix.clone();
+                    s.push(byte);
+                    next.push(s);
+                }
+            }
+            inputs.extend(next.iter().cloned());
+            last = next;
+        }
+        assert_eq!(inputs.len(), 3280);
+        for input in &inputs {
+            let want = reference(input);
+            match Records::parse(input) {
+                Ok(records) => assert_eq!(records.as_slice(), &want[..], "{input:?}"),
+                Err(FramingError::BlankLine { line }) => {
+                    let first_blank = want.iter().position(|l| l.is_empty()).unwrap();
+                    assert_eq!(line, first_blank + 1, "{input:?}");
+                }
+                Err(other) => panic!("{input:?}: {other}"),
+            }
         }
     }
 }

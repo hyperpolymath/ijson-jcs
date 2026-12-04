@@ -200,7 +200,7 @@ ijson-jcs --version            Show the version
 
 Options: `--max-bytes N` (input limit per file or stdin, default 64 MiB),
 `--profile P` (`check` only: tolerant, library or estate-file) and `--` to end
-options. `fix` refuses symlinks, hard links and read-only files.
+options. `fix` refuses symlinks and read-only files, and (on Unix) hard-linked files.
 
 ### Library bytes, the estate file profile, and `--profile`
 

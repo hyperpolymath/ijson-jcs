@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: CC-BY-SA-4.0
 = ijson-jcs 0.1.0 release notes (draft for the owner to tag)
 
-First release. Not tagged or published by automation; the owner tags.
+First preview. Not tagged or published by automation; the owner tags.
 
 == What it is
 
@@ -22,11 +22,15 @@ a CLI that enforces the estate file profile.
 == Assurance
 
 Counted coverage gate, sha256-pinned vectors, mutation-kill tests and a proof
-ledger. Creusot and Verus obligations are OPEN; see `verification/PROOF-STATUS.adoc`.
+ledger. No Creusot, Verus or Kani result exists, so the proof obligations are
+OPEN; see `verification/PROOF-STATUS.adoc`. Tests are empirical evidence, not
+proof.
 
 == Owner checklist
 
 . Merge outstanding PRs; confirm `CI/gate` is the required status.
 . Resolve the SonarCloud organisation line limit.
 . Confirm the kyq port follows the re-baselined vectors 06 and 24.
-. Tag `v0.1.0` with a signed tag and publish per `docs/RELEASING.adoc`.
+. Create the signed tag `v0.1.0-preview.N` and the GitHub pre-release per
+  `docs/RELEASING.adoc`. That document defines no stable `v0.1.0` procedure and
+  beta needs real proofs, so this release is a preview.

@@ -355,6 +355,14 @@ PINS
     printf 'what changed\n' >"$dir/target/ci/proposal.txt"
   }
   pack() { tar -czf "$2" -C "$1" .ci target; }
+  # sedi EXPR FILE... — in-place sed that works on GNU and BSD alike.
+  sedi() {
+    local expr="$1" f
+    shift
+    for f in "$@"; do
+      sed "$expr" "$f" >"$f.sedi" && mv -- "$f.sedi" "$f"
+    done
+  }
 
   build_delta "$work/d-good"
   pack "$work/d-good" "$work/d-good.tgz"
@@ -389,20 +397,20 @@ PINS
     bash "$scripts/delta.sh" accept --root "$trusted" --rev "$d_new" "$work/d-link.tgz"
 
   build_delta "$work/d-rewrite"
-  sed -i '1s/^date/DATE/' "$work/d-rewrite/.ci/standards-revisions.tsv"
+  sedi '1s/^date/DATE/' "$work/d-rewrite/.ci/standards-revisions.tsv"
   pack "$work/d-rewrite" "$work/d-rewrite.tgz"
   expect 2 'a rewritten earlier log line is refused' \
     bash "$scripts/delta.sh" accept --root "$trusted" --rev "$d_new" "$work/d-rewrite.tgz"
   said 'rewrote an earlier line' 'it names the rule'
 
   build_delta "$work/d-verdict"
-  sed -i 's/"accepted"/"rejected"/' "$work/d-verdict/.ci/receipts/"*.json
+  sedi 's/"accepted"/"rejected"/' "$work/d-verdict/.ci/receipts/"*.json
   pack "$work/d-verdict" "$work/d-verdict.tgz"
   expect 2 'a receipt that is not accepted is refused' \
     bash "$scripts/delta.sh" accept --root "$trusted" --rev "$d_new" "$work/d-verdict.tgz"
 
   build_delta "$work/d-mismatch"
-  sed -i "s/$d_new/4444444444444444444444444444444444444444/" "$work/d-mismatch/.ci/receipts/"*.json
+  sedi "s/$d_new/4444444444444444444444444444444444444444/" "$work/d-mismatch/.ci/receipts/"*.json
   pack "$work/d-mismatch" "$work/d-mismatch.tgz"
   expect 2 'a receipt for another revision is refused' \
     bash "$scripts/delta.sh" accept --root "$trusted" --rev "$d_new" "$work/d-mismatch.tgz"

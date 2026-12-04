@@ -396,6 +396,17 @@ PINS
   expect 2 'a symlink in the tarball is refused' \
     bash "$scripts/delta.sh" accept --root "$trusted" --rev "$d_new" "$work/d-link.tgz"
 
+  # A symlink followed by thousands of plain entries must still be refused: an
+  # early-exiting reader of the listing used to let it through under pipefail.
+  build_delta "$work/d-pipe"
+  rm -f "$work/d-pipe/target/ci/proposal.txt"
+  ln -s /etc/hostname "$work/d-pipe/target/ci/proposal.txt"
+  many=()
+  for _ in $(seq 1 6000); do many+=(target/ci); done
+  tar -czf "$work/d-pipe.tgz" -C "$work/d-pipe" .ci target/ci/proposal.txt "${many[@]}"
+  expect 2 'a symlink hidden before thousands of entries is still refused' \
+    bash "$scripts/delta.sh" accept --root "$trusted" --rev "$d_new" "$work/d-pipe.tgz"
+
   build_delta "$work/d-rewrite"
   sedi '1s/^date/DATE/' "$work/d-rewrite/.ci/standards-revisions.tsv"
   pack "$work/d-rewrite" "$work/d-rewrite.tgz"
@@ -424,18 +435,28 @@ PINS
   mkdir -p "$work/bin"
   cat >"$work/bin/gh" <<'GH'
 #!/usr/bin/env bash
-case "$GH_STUB_STATUS" in
+# compare against the tracked branch answers GH_STUB_REACH, anything else GH_STUB_STATUS
+case "$2" in
+  *...main) status="${GH_STUB_REACH:-ahead}" ;;
+  *) status="$GH_STUB_STATUS" ;;
+esac
+case "$status" in
   fail) echo "HTTP 404" >&2; exit 1 ;;
-  *) printf '%s\n' "$GH_STUB_STATUS" ;;
+  *) printf '%s\n' "$status" ;;
 esac
 GH
   chmod +x "$work/bin/gh"
-  expect 0 'a candidate that is ahead of the pin passes' \
-    env PATH="$work/bin:$PATH" GH_STUB_STATUS=ahead bash "$scripts/ancestry.sh" "$d_old" "$d_new"
+  expect 0 'a candidate that is ahead of the pin and on upstream passes' \
+    env PATH="$work/bin:$PATH" GH_STUB_STATUS=ahead GH_STUB_REACH=ahead bash "$scripts/ancestry.sh" "$d_old" "$d_new"
+  expect 0 'a candidate that is the upstream head passes' \
+    env PATH="$work/bin:$PATH" GH_STUB_STATUS=ahead GH_STUB_REACH=identical bash "$scripts/ancestry.sh" "$d_old" "$d_new"
   expect 2 'a candidate that is behind the pin is refused (rollback)' \
     env PATH="$work/bin:$PATH" GH_STUB_STATUS=behind bash "$scripts/ancestry.sh" "$d_old" "$d_new"
-  expect 2 'a diverged candidate (a fork-only commit) is refused' \
+  expect 2 'a diverged candidate is refused' \
     env PATH="$work/bin:$PATH" GH_STUB_STATUS=diverged bash "$scripts/ancestry.sh" "$d_old" "$d_new"
+  expect 2 'a fork-only commit ahead of the pin but not on upstream is refused' \
+    env PATH="$work/bin:$PATH" GH_STUB_STATUS=ahead GH_STUB_REACH=diverged bash "$scripts/ancestry.sh" "$d_old" "$d_new"
+  said 'not reachable' 'it says the revision is not on the tracked branch'
   expect 2 'a comparison that cannot be made is refused, not passed' \
     env PATH="$work/bin:$PATH" GH_STUB_STATUS=fail bash "$scripts/ancestry.sh" "$d_old" "$d_new"
 fi

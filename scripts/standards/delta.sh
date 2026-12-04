@@ -100,9 +100,15 @@ case "$mode" in
       esac
     done <<<"$names"
     # Regular files and directories only: no links, devices or fifos.
-    if tar -tvzf "$file" | cut -c1 | grep -qv '^[-d]$'; then
-      reject "the tarball holds something other than plain files"
-    fi
+    # The listing is captured whole, then inspected: a reader that exits early
+    # (grep -q) would SIGPIPE the producer, and under pipefail that would skip
+    # the rejection instead of failing it.
+    listing="$(tar -tvzf "$file")" || reject "the tarball listing failed"
+    types="$(printf '%s\n' "$listing" | cut -c1 | sort -u)"
+    case "$types" in
+      "-" | "d" | "-"$'\n'"d" | "d"$'\n'"-") ;;
+      *) reject "the tarball holds something other than plain files" ;;
+    esac
     tar -xzf "$file" -C "$stage" --no-same-owner --no-same-permissions
 
     # 2. The pin moves by exactly one line. pins.sh is sourced later, so the

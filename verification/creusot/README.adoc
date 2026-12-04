@@ -1,0 +1,40 @@
+// SPDX-License-Identifier: CC-BY-SA-4.0
+= Creusot harness for ijson-jcs
+
+This crate is not shipped and never published. It exists so that Creusot
+verifies the production source files themselves: `src/lib.rs` includes each
+file listed in `SCOPE` by path, and the proof gate
+(`scripts/proofs/gate.sh`) refuses to run if one is missing.
+
+*No Creusot result exists yet.* The estate has no Creusot image in
+`hyperpolymath/prover-images`, and provers are not installed ad hoc.
+
+What can be run today, on stable Rust and without a verifier:
+
+    cargo test --locked --manifest-path verification/creusot/Cargo.toml
+
+That parses every contract with pearlite-syn. It is a syntax check, not a
+proof and not a type check.
+
+== Licence note
+
+`creusot-std` (0.15.0) is licensed LGPL-2.1-or-later. It is a dependency of
+this harness only and is not linked into the `ijson-jcs` library or binary.
+Owner ruling of 2026-12-02: acceptable on that basis. `pearlite-syn` is MIT
+OR Apache-2.0. No licence file in this repository was changed for either.
+
+== Controls
+
+`src/controls.rs` holds true controls, which the verifier must accept, and
+false controls behind the `false-control` feature, which it must refuse by
+name. A gate that only sees goals the verifier accepts shows nothing.
+
+The digest-pinned image must provide a diagnostic adapter selected through
+`PROOF_VERIFIER_CMD`. The gate extracts the committed source into writable
+container storage for each run and sets `PROOF_CONTROL` to `true` or `false`.
+The adapter enables `false-control` only for the false run. It returns 0 for
+a completed successful proof and 1 for a completed run that reports unproved
+goals. For each unproved false-control goal, it emits exactly
+`error: <function name>: goal not proved` on its own line. Infrastructure,
+compiler and solver crashes must use a different exit status. This adapter
+contract still needs validation against a real image.

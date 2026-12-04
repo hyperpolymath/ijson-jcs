@@ -30,6 +30,7 @@
 use serde_json::Value;
 
 use crate::error::ValidationError;
+use crate::ijson_core;
 
 /// The safe integer limits for IEEE-754 binary64
 /// Numbers outside this range cannot be represented exactly as doubles
@@ -139,7 +140,7 @@ fn validate_string_is_i_json(s: &str, path: &str) -> Result<(), ValidationError>
         let code_point = ch as u32;
 
         // Check for noncharacters
-        if is_noncharacter(code_point) {
+        if ijson_core::is_noncharacter(code_point) {
             return Err(ValidationError::Noncharacter {
                 location: format!("U+{:04X} at index {}", code_point, index),
                 path: path.to_string(),
@@ -153,36 +154,6 @@ fn validate_string_is_i_json(s: &str, path: &str) -> Result<(), ValidationError>
     }
 
     Ok(())
-}
-
-/// Check if a code point is a noncharacter
-///
-/// Noncharacters are code points that are explicitly defined as non-characters
-/// by the Unicode standard and MUST NOT appear in interchange:
-///
-/// - U+FDD0..U+FDEF (last two of each plane)
-/// - U+FFFE, U+FFFF (last two of BMP)
-/// - U+1FFFE, U+1FFFF, U+2FFFE, U+2FFFF, ... U+10FFFE, U+10FFFF
-///   (last two of each supplementary plane)
-fn is_noncharacter(code_point: u32) -> bool {
-    // U+FDD0..U+FDEF
-    if (0xFDD0..=0xFDEF).contains(&code_point) {
-        return true;
-    }
-
-    // U+FFFE, U+FFFF
-    if code_point == 0xFFFE || code_point == 0xFFFF {
-        return true;
-    }
-
-    // U+1FFFE, U+1FFFF, U+2FFFE, U+2FFFF, etc.
-    // These are all code points where the last 16 bits are FFFE or FFFF
-    // and the code point is within the valid Unicode range (U+0000..U+10FFFF)
-    if code_point <= 0x10FFFF && (code_point & 0xFFFF) >= 0xFFFE {
-        return true;
-    }
-
-    false
 }
 
 /// Validate that a number is valid I-JSON
@@ -201,7 +172,7 @@ fn validate_number_is_i_json(n: &serde_json::Number, path: &str) -> Result<(), V
     // Check for integer representation first (even if it can also be float)
     if let Some(i) = n.as_i64() {
         // Check safe integer range
-        if !(SAFE_INT_MIN..=SAFE_INT_MAX).contains(&i) {
+        if !ijson_core::is_safe_i64(i) {
             return Err(ValidationError::UnsafeInteger {
                 value: i.to_string(),
                 path: path.to_string(),
@@ -209,7 +180,7 @@ fn validate_number_is_i_json(n: &serde_json::Number, path: &str) -> Result<(), V
         }
     } else if let Some(u) = n.as_u64() {
         // Check safe unsigned integer range
-        if u > SAFE_UINT_MAX {
+        if !ijson_core::is_safe_u64(u) {
             return Err(ValidationError::UnsafeInteger {
                 value: u.to_string(),
                 path: path.to_string(),

@@ -86,7 +86,8 @@ fi
 ijson_require git "publishing a proposal needs git"
 
 receipts=("$root"/.ci/receipts/*"$head"*.json)
-receipt="${receipts[0]}"
+# Globs sort by name, which starts with the date: the newest receipt is last.
+receipt="${receipts[${#receipts[@]}-1]}"
 [ -f "$receipt" ] || ijson_die "$IS_EXIT_CANNOT" "no receipt for $head under .ci/receipts/; run verify.sh first"
 if ! grep -q '"verdict":"accepted"' "$receipt"; then
   ijson_die "$IS_EXIT_CANNOT" "receipt $receipt is not an accepted verdict"
@@ -157,6 +158,13 @@ if [ "$dry_run" -eq 1 ]; then
   exit "$IS_EXIT_OK"
 fi
 
+# A real proposal needs the estate credential and a signing key: an unsigned
+# proposal opened with the workflow token does not trigger CI, so publishing
+# one would look like a proposal while proving nothing. Fail, never degrade.
+if [ -z "${ESTATE_TOKEN:-}" ] || [ "$signed" != "yes" ]; then
+  ijson_die "$IS_EXIT_CANNOT" "refusing to publish: STANDARDS_UPDATE_TOKEN, STANDARDS_SIGNING_KEY and STANDARDS_SIGNING_KEY_ID must all be provisioned (a --dry-run needs none)"
+fi
+
 # gh is only needed to publish; a --dry-run review works without it.
 ijson_require gh "publishing a proposal needs the GitHub CLI"
 
@@ -204,3 +212,17 @@ else
   fi
   printf 'publish: opened %s\n' "$answer"
 fi
+
+# One live proposal at a time: any other open proposal is superseded by this
+# one (the pin only ever moves to the newest accepted revision), and leaving
+# them open lets them be merged out of order, which corrupts the revision log.
+current="$(gh pr list --repo "$repo" --head "$branch" --state open --json number --jq '.[0].number' 2>/dev/null || true)"
+others="$(gh pr list --repo "$repo" --state open --limit 100 --json number,headRefName \
+  --jq ".[] | select(.headRefName | startswith(\"standards/proposal-\")) | select(.headRefName != \"$branch\") | .number" 2>/dev/null || true)"
+for number in $others; do
+  gh pr close "$number" --repo "$repo" --delete-branch \
+    --comment "Superseded by the proposal for \`$short\`${current:+ (#$current)}. The pin moves only to the newest accepted revision; this one is closed automatically." \
+    >/dev/null 2>&1 ||
+    printf 'publish: could not close superseded proposal %s\n' "$number" >&2
+  printf 'publish: closed superseded proposal %s\n' "$number"
+done

@@ -195,9 +195,10 @@ expect_exit 2 "standards-gate-missing-tool" \
 expect_exit 2 "standards-gate-missing-path" \
   env IJSON_JCS="$binary" bash "$gate" "$tmpdir/does-not-exist"
 
-# This repository's own machine-readable JSON is held to J-1 as well.
+# This repository's own tracked JSON (.ci, interop, docs, the good fixtures) is
+# held to J-1 as well; add a directory here when a new JSON file lands elsewhere.
 own_paths=()
-for own in "$root/.ci" "$root/interop"; do
+for own in "$root/.ci" "$root/interop" "$root/docs" "$root/tests/fixtures/standards/good"; do
   if [ -d "$own" ]; then
     own_paths+=("$own")
   fi

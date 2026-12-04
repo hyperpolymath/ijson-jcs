@@ -198,6 +198,10 @@ ijson-jcs --help               Show help
 ijson-jcs --version            Show the version
 ```
 
+Options: `--max-bytes N` (input limit per file or stdin, default 64 MiB),
+`--profile P` (`check` only: tolerant, library or estate-file) and `--` to end
+options. `fix` refuses symlinks and read-only files, and (on Unix) hard-linked files.
+
 ### Library bytes, the estate file profile, and `--profile`
 
 Three byte strings are all "canonical" for something, and conflating them is
@@ -396,11 +400,16 @@ ijson-jcs/
 │   ├── profile.rs      # Library bytes vs the estate file profile
 │   ├── records.rs      # JSON Lines / NDJSON record framing
 │   ├── jsonld.rs       # JSON-LD document bytes (not RDF datasets)
-│   ├── strict.rs       # Duplicate-key-rejecting parser (strict modes)
+│   ├── strict.rs       # Duplicate-key-rejecting binary64 parser (strict modes)
+│   ├── ijson_core.rs   # Proof-facing I-JSON string core
+│   ├── jcs_core.rs     # Proof-facing JCS ordering/escaping core
+│   ├── framing_core.rs # Proof-facing JSON Lines framing core
 │   └── bin/
 │       └── ijson-jcs.rs  # Command-line tool
 ├── tests/              # cli, profile, records, jsonld, properties, rfc8785,
-│                       # conformance, pipeline, standards_pin
+│                       # conformance, pipeline, standards_pin, binary64_reader,
+│                       # integer_rendering, differential_cyberphone,
+│                       # feature_unification, proven_*
 └── target/             # Build artifacts (gitignored)
 ```
 

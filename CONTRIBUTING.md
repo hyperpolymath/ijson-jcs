@@ -11,12 +11,14 @@ Thanks for helping with `ijson-jcs`.
 
 ## Before you open a pull request
 
-Run the same checks CI runs:
+Run these Rust checks from CI locally:
 
 ```sh
 cargo fmt --all -- --check
 cargo clippy --locked --all-targets --all-features -- -D warnings
 cargo test --locked --all-features
+cargo test --locked --test feature_unification --features serde_json/arbitrary_precision
+cargo test --locked --manifest-path verification/creusot/Cargo.toml
 ```
 
 - Every behaviour change needs a test. Bug fixes need a test that fails without the fix.

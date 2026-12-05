@@ -5,7 +5,7 @@
 :toclevels: 2
 
 [horizontal]
-Status:: Proposed (draft, no implementation)
+Status:: Proposed (draft, no implementation; authority-watch facts verified)
 Date:: 2026-12-05
 Tracks:: #67 ("Decide how authority-watch works with this pipeline")
 Builds on:: #7, #64 (`1ec8aff`), #66 (`e2ff802`), `docs/standards-update.adoc`
@@ -28,10 +28,14 @@ Owner ruling (by selector, 2026-12-05 16:08Z, as relayed by the hub of hubs):
 "authority watch will feed it but not only it so wiring should be one of
 potentially many channels".
 
-NOTE: authority-watch's README and deed were *not* available to the session
-that drafted this ADR. Every statement about authority-watch below comes from
-the one-paragraph description above and is marked *(assumed)*. Section
-<<open>> lists what must be checked against them before this is accepted.
+NOTE: the first draft of this ADR was written without access to
+authority-watch's README. Its statements about authority-watch have since been
+checked against `metadatastician/authority-watch` (README, `AFFIRMATION.adoc`
+dated 2026-08-11, `docs/governance/*`, `docs/architecture/trust-model.adoc`,
+`docs/architecture/service-api.adoc` and `profiles/uk-insolvency/`). Each is now
+marked *(verified)* or *(corrected)*, and the section "What authority-watch
+does and does not provide" records the result. There is no file named "deed";
+`AFFIRMATION.adoc` is its dated honesty snapshot and was read in its place.
 
 == Decision
 
@@ -126,10 +130,16 @@ shown here pretty-printed for reading only.
 `authority-notice`::
   "An authoritative source changed; a human should look." It never moves the
   pin. Admission produces an intake receipt and a tracking issue, nothing else.
-  This is the expected shape of most authority-watch output *(assumed)*: an
-  erratum to RFC 7493 or RFC 8785 is a reason to change the standards, not a
-  standards revision itself, so it has to land in standards first and come back
-  through `revision-candidate`.
+  Most authority-watch output would be this shape, because authority-watch
+  detects and preserves evidence about a publication and does not determine
+  legal effect autonomously *(verified: product boundary)*. A changed source is
+  a reason to change the standards, not a standards revision itself, so it has
+  to land in standards first and come back through `revision-candidate`.
+  *(Corrected:)* the first draft used an erratum to RFC 7493 or RFC 8785 as the
+  example. authority-watch has no such source today. Its only profile is
+  `uk-insolvency`, whose sources are UK legislation, guidance, case law and the
+  Gazette, and all of them are disabled. No profile watches the IETF. An RFC
+  channel would need a new authority-watch profile first.
 
 Field rules: unknown members are refused (a later schema version adds them);
 times are UTC RFC 3339 with `Z`; digests are lower-case hex; `record_id` is
@@ -139,6 +149,8 @@ UUIDv8 per SR-004 and is never reused.
 
 * Each record travels with `<record>.sig`, made by
   `ssh-keygen -Y sign -n ijson-jcs-intake` over the exact record bytes.
+  *(Corrected:)* authority-watch does not produce this today; see "What
+  authority-watch does and does not provide" below.
   `intake.sh` checks it with `ssh-keygen -Y verify` against the channel's
   allowed signers from the registry. The signer's fingerprint goes in the
   intake receipt.
@@ -164,8 +176,12 @@ UUIDv8 per SR-004 and is never reused.
 
 . *Channel review.* A `revision-candidate` must carry
   `review.decision: "approved"`. Anything else, or no `review`, is refused with
-  `INTAKE_UNREVIEWED`. authority-watch already routes changes through human
-  review *(assumed)*, so its records arrive with this filled in.
+  `INTAKE_UNREVIEWED`. authority-watch routes every change through human review
+  *(verified)*: its review pipeline has two review states,
+  `first_review_completed` and `second_review_completed`, before `approved`, and
+  `canAdvance` rejects any skip. Nothing in it names a reviewer-id format, so
+  `review.reviewer` stays "channel-local". Its records would arrive with this
+  filled in once an adapter writes them.
   `upstream-drift` is exempt, because the pull request is its review.
 . *Pipeline review.* Unchanged: the core opens one draft pull request with the
   receipts in its body, and a human merges it. No channel, and no record kind,
@@ -240,7 +256,8 @@ Transports are a closed set as well: `internal` (the workflow's own step) and
 `dispatch-file` (record and signature passed as base64 `workflow_dispatch`
 inputs, or committed under `.ci/intake/inbox/` in a reviewed pull request).
 Neither pulls from the network, which suits an offline, manual-first channel
-*(assumed)*. A new transport is a core change and needs its own ADR. A new
+*(verified: the README says "offline, manual-only mode", all monitoring
+disabled)*. A new transport is a core change and needs its own ADR. A new
 channel that uses an existing transport does not.
 
 == Where intake runs
@@ -259,7 +276,7 @@ Let authority-watch open pull requests here itself::
   Skips the receipts, the job split and the single-proposal rule, and needs a
   write credential outside this repository.
 A `repository_dispatch` webhook::
-  An online push into an offline, manual-first tool *(assumed)*, and it adds a
+  An online push into an offline, manual-first tool *(verified)*, and it adds a
   credential that can trigger runs. It can be added later as a transport
   through its own ADR.
 One record kind ("change")::
@@ -277,12 +294,71 @@ One record kind ("change")::
 * authority-watch stays `enabled: false` until its signer is provisioned. A
   disabled channel is a loud refusal, not a silent no-op.
 
+== What authority-watch does and does not provide
+
+Checked against `metadatastician/authority-watch` (public) on 2026-12-05.
+
+[cols="2,1,4",options="header"]
+|===
+| Statement in the first draft | Result | What the repository says
+
+| It is offline and manual-first
+| Verified
+| README: "currently operates in offline, manual-only mode with all automated
+  monitoring disabled". Source adapters are not implemented.
+
+| It routes changes through human review
+| Verified, stricter than assumed
+| README and `docs/governance/review-policy.adoc`: 37 review states, two
+  separate review steps, then `approved`, `tested`, `signed`, `published`.
+  `canAdvance` rejects skipped states.
+
+| Its "signed updates" are SSH signatures
+| Corrected
+| No signature exists yet. `docs/architecture/trust-model.adoc` says the
+  initial core "emits no production signature and contains no embedded key";
+  the intended model follows TUF (offline root, narrow online roles).
+  `AFFIRMATION.adoc` says it will be signed "with the maintainer's GPG key"
+  once signing is configured. `signing-policy.adoc` keeps production private
+  keys out of Git.
+
+| It emits something shaped like an intake record
+| Corrected
+| It emits observation digests and, later, signed bundles for regulated
+  software consumers (target consumer `metadatastician/sim-insolvency`). There
+  is no I-JSON/JCS output and no channel record. An adapter would have to be
+  written; this ADR does not assume one exists.
+
+| Its output is mostly notices about RFCs
+| Corrected
+| Its only profile is `uk-insolvency`; no source is an RFC or IETF document.
+
+| Version `0.3.0` in the example record
+| Corrected
+| `AFFIRMATION.adoc` gives version `0.1.0`. The example value is illustrative.
+|===
+
+Consequences for this ADR:
+
+* The decision (a pluggable channel in front of an unchanged core) stands, and
+  its review gate matches authority-watch's pipeline.
+* The signature requirement stays as written, but it is a requirement on a
+  future adapter, not a description of authority-watch. SSH versus GPG is an
+  owner decision (question 1 below).
+* The `authority-watch` channel stays `enabled: false`. Until authority-watch
+  has a profile for a source the standards depend on, and an adapter that writes
+  intake records, there is nothing for the channel to carry.
+
 [[open]]
 == Open questions (for the owner, by selector)
 
-. *authority-watch facts.* Check the *(assumed)* statements against its README
-  and deed: its output format, whether its "signed updates" are SSH signatures
-  (and which key), and its review record.
+. *Signature scheme.* authority-watch plans TUF-style roles and says it will be
+  signed with the maintainer's GPG key. This ADR requires an SSH signature on
+  the record. Keep SSH (the adapter signs the approved bundle's digest into a
+  record), or switch the intake signature to GPG?
+. *Which sources.* Should authority-watch gain a profile for the sources the
+  standards depend on (RFC 8785, RFC 7493, and the like)? Without one it has no
+  relevant output.
 . *Notice handling.* Should an `authority-notice` open an issue here, or only be
   recorded? (Recommendation: open an issue, so it cannot be lost.)
 . *Record format home.* Should `ijson-jcs/intake-record/1` live here or in

@@ -131,9 +131,17 @@ case "$mode" in
     if grep -Env '^[0-9a-f]{64}  [A-Za-z0-9._/-]+$|^$' "$stage/.ci/standards.sha256" >/dev/null; then
       reject "standards.sha256 has a line that is not '<sha256>  <path>'"
     fi
-    if grep -E '(^|/)\.\.(/|$)|  /' "$stage/.ci/standards.sha256" >/dev/null; then
+    # The path is the field after the two spaces, so a leading '..' is a
+    # component of its own and is caught as well as an embedded one.
+    if cut -c67- "$stage/.ci/standards.sha256" | grep -E '^/|(^|/)\.\.(/|$)|(^|/)\.(/|$)|//' >/dev/null; then
       reject "standards.sha256 names a path outside the tree"
     fi
+    # A proposal may change hashes and add inputs, never drop one: removing a
+    # pinned input needs a human ruling, so every trusted path must survive.
+    old_paths="$(cut -c67- "$root/.ci/standards.sha256" | LC_ALL=C sort -u)"
+    new_paths="$(cut -c67- "$stage/.ci/standards.sha256" | LC_ALL=C sort -u)"
+    dropped="$(comm -23 <(printf '%s\n' "$old_paths") <(printf '%s\n' "$new_paths"))"
+    [ -z "$dropped" ] || reject "the manifest drops pinned inputs: ${dropped%%$'\n'*}"
 
     # 4. The revision log is append-only: the trusted log is a prefix, and every
     #    new line is a five-field record that links back to the old pin.
@@ -144,6 +152,7 @@ case "$mode" in
     cmp -s <(head -c "$old_bytes" "$new_log") "$old_log" ||
       reject "the revision log rewrote an earlier line"
     old_pin="$(ijson_pin "$root" STANDARDS_REV)"
+    manifest_sha="$(ijson_sha256 "$stage/.ci/standards.sha256")"
     added="$(tail -c +"$((old_bytes + 1))" "$new_log")"
     [ -n "$added" ] || reject "the revision log gained no record"
     count=0
@@ -153,9 +162,9 @@ case "$mode" in
         reject "malformed revision record: $record"
     done <<<"$added"
     [ "$count" = 1 ] || reject "the revision log gained $count records, not one"
-    printf '%s\n' "$added" | awk -F '\t' -v rev="$rev" -v prev="$old_pin" \
-      '$2 == rev && $3 == prev { ok = 1 } END { exit ok ? 0 : 1 }' ||
-      reject "the new record is not $old_pin -> $rev"
+    printf '%s\n' "$added" | awk -F '\t' -v rev="$rev" -v prev="$old_pin" -v sha="$manifest_sha" \
+      '$2 == rev && $3 == prev && $4 == sha { ok = 1 } END { exit ok ? 0 : 1 }' ||
+      reject "the new record is not $old_pin -> $rev for this manifest"
 
     # 5. Exactly one new receipt: accepted, for this revision and this manifest.
     shopt -s nullglob
@@ -163,13 +172,18 @@ case "$mode" in
     [ "${#new_receipts[@]}" = 1 ] || reject "expected exactly one receipt"
     receipt="${new_receipts[0]}"
     [ ! -e "$root/.ci/receipts/${receipt##*/}" ] || reject "the receipt already exists"
-    manifest_sha="$(ijson_sha256 "$stage/.ci/standards.sha256")"
-    jq -e --arg rev "$rev" --arg sha "$manifest_sha" '
+    # Exactly one JSON document, in the canonical bytes the suite requires
+    # (sorted keys, no spaces, one final LF); anything else would be copied in
+    # and then fail the next ordinary test run.
+    printf '%s\n' "$(jq -cS . "$receipt")" | cmp -s - "$receipt" ||
+      reject "the receipt is not one canonical JSON document with a single final LF"
+    jq -e -s --arg rev "$rev" --arg sha "$manifest_sha" '
+      length == 1 and (.[0] |
       .schema == "ijson-jcs/standards-receipt/1"
       and .verdict == "accepted"
       and .standards.revision == $rev
       and .standards.manifest_sha256 == $sha
-      and ((.checks | type) == "array") and ((.checks | length) > 0)
+      and ((.checks | type) == "array") and ((.checks | length) > 0))
     ' "$receipt" >/dev/null ||
       reject "the receipt is not an accepted receipt for $rev and this manifest"
 

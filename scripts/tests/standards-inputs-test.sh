@@ -351,7 +351,7 @@ PINS
     cp -- "$trusted/.ci/standards-revisions.tsv" "$dir/.ci/standards-revisions.tsv"
     printf '2026-12-01T00:00:00Z\t%s\t%s\t%s\tsrc\n' "$d_new" "$d_old" "$sha" >>"$dir/.ci/standards-revisions.tsv"
     printf '{"schema":"ijson-jcs/standards-receipt/1","verdict":"accepted","standards":{"revision":"%s","manifest_sha256":"%s"},"checks":[{"name":"x"}]}\n' \
-      "$d_new" "$sha" >"$dir/.ci/receipts/2026-12-01T000000Z-$d_new.json"
+      "$d_new" "$sha" | jq -cS . >"$dir/.ci/receipts/2026-12-01T000000Z-$d_new.json"
     printf 'what changed\n' >"$dir/target/ci/proposal.txt"
   }
   pack() { tar -czf "$2" -C "$1" .ci target; }
@@ -381,6 +381,57 @@ PINS
   expect 2 'a pins.sh with an extra line is refused' \
     bash "$scripts/delta.sh" accept --root "$trusted" --rev "$d_new" "$work/d-pins.tgz"
   said 'pins.sh' 'it names pins.sh'
+
+  # Findings from the second review: each is a proposal that used to pass.
+  rcpt() { printf '%s' "$1/.ci/receipts/2026-12-01T000000Z-$d_new.json"; }
+  set_manifest() { # DIR: rewrite the manifest and keep log and receipt consistent
+    local dir="$1" sha
+    sha="$(sha256sum <"$dir/.ci/standards.sha256" | cut -d' ' -f1)"
+    cp -- "$trusted/.ci/standards-revisions.tsv" "$dir/.ci/standards-revisions.tsv"
+    printf '2026-12-01T00:00:00Z\t%s\t%s\t%s\tsrc\n' "$d_new" "$d_old" "$sha" >>"$dir/.ci/standards-revisions.tsv"
+    printf '{"schema":"ijson-jcs/standards-receipt/1","verdict":"accepted","standards":{"revision":"%s","manifest_sha256":"%s"},"checks":[{"name":"x"}]}\n' \
+      "$d_new" "$sha" | jq -cS . >"$(rcpt "$dir")"
+  }
+
+  build_delta "$work/d-drop"
+  : >"$work/d-drop/.ci/standards.sha256"
+  set_manifest "$work/d-drop"
+  pack "$work/d-drop" "$work/d-drop.tgz"
+  expect 2 'a manifest that drops a pinned input is refused' \
+    bash "$scripts/delta.sh" accept --root "$trusted" --rev "$d_new" "$work/d-drop.tgz"
+  said 'drops pinned inputs' 'it names the dropped input'
+
+  build_delta "$work/d-dotdot"
+  printf '%s  a.txt\n%s  ../outside.txt\n' "$(printf 'a' | sha256sum | cut -d' ' -f1)" \
+    "$(printf 'b' | sha256sum | cut -d' ' -f1)" >"$work/d-dotdot/.ci/standards.sha256"
+  set_manifest "$work/d-dotdot"
+  pack "$work/d-dotdot" "$work/d-dotdot.tgz"
+  expect 2 'a manifest path that starts with .. is refused' \
+    bash "$scripts/delta.sh" accept --root "$trusted" --rev "$d_new" "$work/d-dotdot.tgz"
+  said 'outside the tree' 'it names the rule'
+
+  build_delta "$work/d-logsha"
+  sedi "s/\t[0-9a-f]\{64\}\tsrc/\t$(printf 'f%.0s' $(seq 64))\tsrc/" "$work/d-logsha/.ci/standards-revisions.tsv"
+  pack "$work/d-logsha" "$work/d-logsha.tgz"
+  expect 2 'a log record whose digest is not the manifest digest is refused' \
+    bash "$scripts/delta.sh" accept --root "$trusted" --rev "$d_new" "$work/d-logsha.tgz"
+  said 'for this manifest' 'it names the log and manifest binding'
+
+  build_delta "$work/d-twodocs"
+  { printf '{}\n'; cat "$(rcpt "$work/d-twodocs")"; } >"$work/two.json"
+  cp -- "$work/two.json" "$(rcpt "$work/d-twodocs")"
+  pack "$work/d-twodocs" "$work/d-twodocs.tgz"
+  expect 2 'a receipt holding two JSON documents is refused' \
+    bash "$scripts/delta.sh" accept --root "$trusted" --rev "$d_new" "$work/d-twodocs.tgz"
+  said 'not an accepted receipt' 'it names the rule'
+
+  build_delta "$work/d-spaced"
+  jq . "$(rcpt "$work/d-spaced")" >"$work/spaced.json"
+  cp -- "$work/spaced.json" "$(rcpt "$work/d-spaced")"
+  pack "$work/d-spaced" "$work/d-spaced.tgz"
+  expect 2 'a receipt that is not canonical bytes is refused' \
+    bash "$scripts/delta.sh" accept --root "$trusted" --rev "$d_new" "$work/d-spaced.tgz"
+  said 'canonical' 'it names the rule'
 
   build_delta "$work/d-extra"
   mkdir -p "$work/d-extra/.github"

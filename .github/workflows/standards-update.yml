@@ -29,18 +29,28 @@
     },
   },
   permissions: {
-    contents: "write",
-    pull-requests: "write",
+    contents: "read",
   },
   concurrency: {
     group: "standards-update",
     cancel-in-progress: false,
   },
   jobs: {
-    propose: {
-      name: "Detect, verify and propose",
+    # Runs candidate-influenced code (cargo build, cargo test, the pinned gate)
+    # and therefore holds NO secret and a read-only token. Its only product is a
+    # small tarball that the publish job validates before it trusts any of it.
+    verify: {
+      name: "Detect and verify (no secrets)",
       runs-on: "ubuntu-24.04",
       timeout-minutes: 60,
+      permissions: {
+        contents: "read",
+      },
+      outputs: {
+        drift: "${{ steps.detect.outputs.drift }}",
+        head: "${{ steps.detect.outputs.head }}",
+        delta: "${{ steps.delta.outputs.delta }}",
+      },
       steps: [
         {
           uses: "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1", # v7.0.1
@@ -65,25 +75,73 @@
         {
           name: "Prepare the proposal (pin, manifest, revision log)",
           if: "steps.detect.outputs.drift == 'true'",
-          run: "bash scripts/standards/propose.sh --rev \"${{ steps.detect.outputs.head }}\" | tee target/ci/proposal.txt",
+          env: {
+            HEAD_SHA: "${{ steps.detect.outputs.head }}",
+          },
+          run: "bash scripts/standards/propose.sh --rev \"$HEAD_SHA\" | tee target/ci/proposal.txt",
         },
         {
           name: "Verify the candidate binary against the candidate revision",
           if: "steps.detect.outputs.drift == 'true'",
+          env: {
+            HEAD_SHA: "${{ steps.detect.outputs.head }}",
+          },
           # Fail-closed: pinned inputs, contract, cargo build, cargo test, the
           # pinned standards gate and its controls, profile/JSONL/JSON-LD
           # vectors, kyq vectors. Missing tool or fixture fails here too.
-          run: "bash scripts/ci/run.sh standards-proposal bash scripts/standards/verify.sh --rev \"${{ steps.detect.outputs.head }}\" --receipt \".ci/receipts/$(date -u +%Y-%m-%dT%H%M%SZ)-${{ steps.detect.outputs.head }}.json\" --label standards-update",
+          run: "bash scripts/ci/run.sh standards-proposal bash scripts/standards/verify.sh --rev \"$HEAD_SHA\" --receipt \".ci/receipts/$(date -u +%Y-%m-%dT%H%M%SZ)-$HEAD_SHA.json\" --label standards-update",
         },
         {
-          name: "Publish the receipt in the job summary",
+          id: "delta",
+          name: "Export the proposal as a tarball",
           if: "steps.detect.outputs.drift == 'true'",
-          run: "printf '::notice title=standards-receipt::%s\\n' \"$(cat .ci/receipts/*.json | tail -n 1)\"",
+          env: {
+            HEAD_SHA: "${{ steps.detect.outputs.head }}",
+          },
+          run: "set -euo pipefail\nbash scripts/standards/delta.sh export --rev \"$HEAD_SHA\" target/ci/delta.tgz\nsize=$(wc -c < target/ci/delta.tgz)\n[ \"$size\" -lt 600000 ] || { echo \"::error::the proposal tarball is $size bytes; refusing\"; exit 2; }\necho \"delta=$(base64 -w0 target/ci/delta.tgz)\" >> \"$GITHUB_OUTPUT\"\nprintf '::notice title=standards-receipt::%s\\n' \"$(cat .ci/receipts/*\"$HEAD_SHA\"*.json | tail -n 1)\"",
+        },
+      ],
+    },
+    # Holds the credentials and runs only code from the base checkout. It never
+    # builds, tests or sources anything from the candidate: the tarball is
+    # checked by delta.sh against that trusted tree before a byte is used.
+    publish: {
+      name: "Publish the proposal",
+      needs: "verify",
+      if: "needs.verify.outputs.drift == 'true'",
+      runs-on: "ubuntu-24.04",
+      timeout-minutes: 15,
+      permissions: {
+        contents: "write",
+        pull-requests: "write",
+      },
+      steps: [
+        {
+          uses: "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1", # v7.0.1
+          with: {
+            persist-credentials: false,
+            fetch-depth: 0,
+          },
+        },
+        {
+          name: "Refuse a candidate that is not ahead of the pin",
+          env: {
+            GH_TOKEN: "${{ github.token }}",
+            HEAD_SHA: "${{ needs.verify.outputs.head }}",
+          },
+          run: "set -euo pipefail\npin=$(. .ci/pins.sh; printf '%s' \"$STANDARDS_REV\")\nbash scripts/standards/ancestry.sh \"$pin\" \"$HEAD_SHA\"",
+        },
+        {
+          name: "Accept the verified proposal (or refuse it)",
+          env: {
+            HEAD_SHA: "${{ needs.verify.outputs.head }}",
+            DELTA_B64: "${{ needs.verify.outputs.delta }}",
+          },
+          run: "set -euo pipefail\nmkdir -p target/ci\nprintf '%s' \"$DELTA_B64\" | base64 -d > target/ci/delta.tgz\nbash scripts/standards/delta.sh accept --rev \"$HEAD_SHA\" target/ci/delta.tgz",
         },
         {
           id: "publish",
           name: "Push the branch and open the pull request",
-          if: "steps.detect.outputs.drift == 'true'",
           env: {
             # The authorised estate mechanism, when it is provisioned. Falling
             # back to the workflow token keeps the same-repository proposal
@@ -92,8 +150,9 @@
             GH_TOKEN: "${{ secrets.STANDARDS_UPDATE_TOKEN || github.token }}",
             STANDARDS_SIGNING_KEY: "${{ secrets.STANDARDS_SIGNING_KEY }}",
             STANDARDS_SIGNING_KEY_ID: "${{ secrets.STANDARDS_SIGNING_KEY_ID }}",
+            HEAD_SHA: "${{ needs.verify.outputs.head }}",
           },
-          run: "bash scripts/ci/run.sh standards-publish bash scripts/standards/publish-proposal.sh \"${{ steps.detect.outputs.head }}\"",
+          run: "bash scripts/ci/run.sh standards-publish bash scripts/standards/publish-proposal.sh \"$HEAD_SHA\"",
         },
       ],
     },

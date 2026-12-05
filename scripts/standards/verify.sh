@@ -154,7 +154,10 @@ binary="$(cd -- "$binary_dir" && pwd)/${binary##*/}"
 
 if [ "$no_build" -eq 0 ]; then
   ijson_require cargo "cargo test needs the toolchain"
-  if (cd "$root" && cargo test --locked --all-features); then
+  # The receipt for $rev is written only after every check passes, so the
+  # suite's "a receipt covers the pin" test must be told this revision is the
+  # candidate being proved, or the pipeline could never move the pin.
+  if (cd "$root" && IJSON_STANDARDS_CANDIDATE="$rev" cargo test --locked --all-features); then
     ok "cargo-test"
   else
     bad "cargo-test" "cargo test --locked --all-features failed"

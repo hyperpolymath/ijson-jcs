@@ -99,7 +99,7 @@ shown here pretty-printed for reading only.
 {
   "schema": "ijson-jcs/intake-record/1",
   "channel": "authority-watch",
-  "channel_version": "0.3.0",
+  "channel_version": "0.1.0",
   "record_id": "<UUIDv8>",
   "observed": "2026-12-05T16:00:00Z",
   "kind": "revision-candidate",
@@ -178,10 +178,13 @@ UUIDv8 per SR-004 and is never reused.
 
 . *Channel review.* A `revision-candidate` must carry
   `review.decision: "approved"`. Anything else, or no `review`, is refused with
-  `INTAKE_UNREVIEWED`. authority-watch routes every change through human review
-  *(verified)*: its review pipeline has two review states,
-  `first_review_completed` and `second_review_completed`, before `approved`, and
-  `canAdvance` rejects any skip. Nothing in it names a reviewer-id format, so
+  `INTAKE_UNREVIEWED`. authority-watch models human review as a state
+  machine *(verified)*: the states `first_review_completed` and
+  `second_review_completed` precede `approved`, and `canAdvance` rejects any
+  skip. Its professional review workflow is not implemented
+  (`AFFIRMATION.adoc`), so routing changes through human review is a
+  prerequisite for the adapter and channel, not an existing gate. Nothing in it
+  names a reviewer-id format, so
   `review.reviewer` stays "channel-local". Its records would arrive with this
   filled in once an adapter writes them.
   `upstream-drift` is exempt, because the pull request is its review.
@@ -310,10 +313,13 @@ Checked against `metadatastician/authority-watch` (public) on 2026-12-05.
   monitoring disabled". Source adapters are not implemented.
 
 | It routes changes through human review
-| Verified, stricter than assumed
-| README and `docs/governance/review-policy.adoc`: 37 review states, two
-  separate review steps, then `approved`, `tested`, `signed`, `published`.
-  `canAdvance` rejects skipped states.
+| Partly verified
+| README and `docs/governance/review-policy.adoc` define 37 review states, two
+  separate review steps, then `approved`, `tested`, `signed`, `published`, and
+  `canAdvance` rejects skipped states. That is a state model only: the
+  professional review workflow is listed as not implemented in
+  `AFFIRMATION.adoc`, so human review is a prerequisite for the adapter, not an
+  existing gate.
 
 | Its "signed updates" are SSH signatures
 | Corrected (ADR now uses GPG)
@@ -337,13 +343,13 @@ Checked against `metadatastician/authority-watch` (public) on 2026-12-05.
 
 | Version `0.3.0` in the example record
 | Corrected
-| `AFFIRMATION.adoc` gives version `0.1.0`. The example value is illustrative.
+| `AFFIRMATION.adoc` gives version `0.1.0`, and the example now uses it.
 |===
 
 Consequences for this ADR:
 
 * The decision (a pluggable channel in front of an unchanged core) stands, and
-  its review gate matches authority-watch's pipeline.
+  its review gate matches the review states authority-watch defines.
 * The signature requirement is a requirement on a future adapter, not a
   description of authority-watch. The owner ruled for GPG (2026-12-05), to match
   `AFFIRMATION.adoc`, so this ADR now specifies GPG.

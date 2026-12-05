@@ -296,8 +296,13 @@ fn receipts_are_estate_canonical_and_accepted() {
             covers_pin = true;
         }
     }
+    // verify.sh runs this suite *before* it writes the receipt for the
+    // candidate, so while it proves the revision it is verifying the receipt
+    // cannot exist yet. Exempt exactly that one revision, and only then.
+    let candidate = std::env::var("IJSON_STANDARDS_CANDIDATE").unwrap_or_default();
+    let candidate_pin = !candidate.is_empty() && candidate == pin("STANDARDS_REV");
     assert!(
-        covers_pin,
+        covers_pin || candidate_pin,
         "no accepted receipt records the pinned standards revision"
     );
 }

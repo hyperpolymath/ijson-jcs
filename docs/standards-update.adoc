@@ -289,3 +289,18 @@ real proposal starts from `main`.
   implementation matching one immutable revision of the policy that governs it.
 * `.ci/standards.sha256` covers the inputs this repository reads. It is not a
   hash of the whole standards repository.
+
+== Job split and hand-off
+
+`standards-update.yml` runs two jobs. `verify` builds and tests the candidate
+and holds no secret and a read-only token. `publish` holds the token and signing
+key and runs only code from the base checkout. The only thing that crosses is a
+small tarball: `scripts/standards/delta.sh accept` admits it only when the pin
+moves by exactly one line, the revision log gains exactly one record linking the
+old pin to the candidate, and one accepted receipt for that revision and
+manifest is added. `scripts/standards/ancestry.sh` refuses a candidate that is
+not ahead of the pin in the tracked repository.
+
+`verify.sh` sets `IJSON_STANDARDS_CANDIDATE` for `cargo test`, so the "a receipt
+covers the pin" test exempts exactly the revision being proved; the receipt is
+written only after every check passes.

@@ -1,0 +1,26 @@
+# SPDX-License-Identifier: MPL-2.0
+# SPDX-FileCopyrightText: 2026 Hyperpolymath Estate
+#
+# Secret scan. The Secret-Scanning ruleset requires the check "scan / gitleaks".
+# A check from a called workflow is named "<calling job> / <called job>", so the
+# calling job here is "scan" and gitleaks.yml holds the job "gitleaks".
+name: scan
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  scan:
+    uses: ./.github/workflows/gitleaks.yml
+    permissions:
+      contents: read

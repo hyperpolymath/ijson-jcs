@@ -139,11 +139,11 @@ category_id	category	aspect	status	evidence
 10	Mutation	Observability	absent	-
 10	Mutation	Reproducibility	absent	-
 10	Mutation	Portability	absent	-
-11	Fuzz	Dependability	absent	-
-11	Fuzz	Security	absent	-
+11	Fuzz	Dependability	partial	fuzz/fuzz_targets/parse_jcs.rs;fuzz/fuzz_targets/canon_roundtrip.rs;fuzz/fuzz_targets/cli_input.rs;.github/workflows/fuzz.yml
+11	Fuzz	Security	partial	fuzz/fuzz_targets/parse_jcs.rs;fuzz/fuzz_targets/canon_roundtrip.rs;fuzz/fuzz_targets/cli_input.rs;.github/workflows/fuzz.yml
 11	Fuzz	Usability	absent	-
 11	Fuzz	Interoperability	absent	-
-11	Fuzz	Safety	absent	-
+11	Fuzz	Safety	partial	fuzz/fuzz_targets/parse_jcs.rs;fuzz/fuzz_targets/canon_roundtrip.rs;fuzz/fuzz_targets/cli_input.rs;.github/workflows/fuzz.yml
 11	Fuzz	Performance	absent	-
 11	Fuzz	Functionality	absent	-
 11	Fuzz	Versability	absent	-
@@ -198,7 +198,7 @@ category_id	category	aspect	status	evidence
 15	Compatibility	Dependability	absent	-
 15	Compatibility	Security	absent	-
 15	Compatibility	Usability	absent	-
-15	Compatibility	Interoperability	evidenced	tests/standards_pin.rs;interop/kyq/vectors.sha256
+15	Compatibility	Interoperability	evidenced	tests/standards_pin.rs;interop/kyq/vectors.sha256;tests/differential_cyberphone.rs
 15	Compatibility	Safety	absent	-
 15	Compatibility	Performance	absent	-
 15	Compatibility	Functionality	partial	tests/binary64_reader.rs
@@ -227,7 +227,7 @@ category_id	category	aspect	status	evidence
 17	Type-safe	Security	absent	-
 17	Type-safe	Usability	absent	-
 17	Type-safe	Interoperability	absent	-
-17	Type-safe	Safety	partial	src/lib.rs
+17	Type-safe	Safety	absent	-
 17	Type-safe	Performance	absent	-
 17	Type-safe	Functionality	absent	-
 17	Type-safe	Versability	absent	-

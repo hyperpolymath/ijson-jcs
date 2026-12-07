@@ -1,0 +1,375 @@
+// SPDX-License-Identifier: MPL-2.0
+// SPDX-FileCopyrightText: 2026 Hyperpolymath Estate
+= ADR 0001: Intake channels for the standards update pipeline
+:toc: macro
+:toclevels: 2
+
+[horizontal]
+Status:: Proposed (draft, no implementation; authority-watch facts verified)
+Date:: 2026-12-05
+Tracks:: #67 ("Decide how authority-watch works with this pipeline")
+Builds on:: #7, #64 (`1ec8aff`), #66 (`e2ff802`), `docs/standards-update.adoc`
+
+toc::[]
+
+== Context
+
+Today the pipeline has exactly one way in: `scripts/standards/detect.sh` asks
+`metadatastician/standards` for `refs/heads/main` and, on drift, the workflow
+runs propose -> verify -> `delta.sh` hand-off -> publish. Everything after
+detection (the "core") is fail-closed, receipt-backed and split between a
+no-secret `verify` job and a base-code-only `publish` job.
+
+`metadatastician/authority-watch` is an offline, manual-first monitor of
+authoritative sources. It routes changes through human review and prepares
+signed updates. #67 asks how it should feed this pipeline.
+
+Owner ruling (by selector, 2026-12-05 16:08Z, as relayed by the hub of hubs):
+"authority watch will feed it but not only it so wiring should be one of
+potentially many channels".
+
+NOTE: the first draft of this ADR was written without access to
+authority-watch's README. Its statements about authority-watch have since been
+checked against `metadatastician/authority-watch` (README, `AFFIRMATION.adoc`
+dated 2026-08-11, `docs/governance/*`, `docs/architecture/trust-model.adoc`,
+`docs/architecture/service-api.adoc` and `profiles/uk-insolvency/`). Each is now
+marked *(verified)* or *(corrected)*, and the section "What authority-watch
+does and does not provide" records the result. There is no file named "deed";
+`AFFIRMATION.adoc` is its dated honesty snapshot and was read in its place.
+
+== Decision
+
+Intake becomes a pluggable *channel* interface in front of an unchanged core.
+
+. A *channel* is anything that proposes work to the pipeline. It produces one
+  *intake record* per proposal and nothing else. It never pushes, never opens a
+  pull request and never moves the pin.
+. The *core* (propose, verify, delta, publish) is unchanged. It gains one entry
+  point, `intake.sh`, that admits a record or refuses it, and only an admitted
+  record reaches the core.
+. Channels are listed in a reviewed *registry*. Adding a channel is a registry
+  entry plus an adapter that writes records. The core does not change.
+. The existing drift detection becomes channel `upstream-drift`, so the current
+  path is the first user of the interface, not a special case.
+. authority-watch is the first *external* channel, `authority-watch`.
+
+=== The contract, in one place
+
+[cols="1,4",options="header"]
+|===
+| Part | Rule
+
+| Input shape
+| One intake record: I-JSON, serialised by JCS, plus exactly one line feed
+  (the estate-file profile; `ijson-jcs check --profile estate-file` must
+  accept it).
+
+| Signature
+| A detached OpenPGP signature (`<record>.sig`) over the record's exact bytes,
+  by a key the registry allows for that channel. GPG, as authority-watch's
+  `AFFIRMATION.adoc` says it will use (owner ruling, 2026-12-05).
+
+| Receipt
+| `intake.sh` writes an intake receipt when, and only when, it admits a record.
+  The standards receipt that `verify.sh` writes later names that intake receipt
+  by digest, so the chain runs record -> intake receipt -> standards receipt
+  -> pull request.
+
+| Review gate
+| Two human gates, never zero: the channel's own review (recorded in the
+  record) before intake, and the existing pull-request review before the pin
+  moves. Nothing in this design merges.
+
+| Failures
+| Typed, non-zero and loud: the `lib.sh` exit contract (0/1/2/3) plus one
+  `INTAKE_*` token per cause, printed as a workflow error. No failure is a skip.
+
+| Registry
+| `.ci/intake-channels.kyaml`, reviewed like the pin. Unknown or disabled
+  channel is a refusal.
+|===
+
+== Input shape: the intake record
+
+Schema id `ijson-jcs/intake-record/1`. Canonical JSON (members sorted by JCS);
+shown here pretty-printed for reading only.
+
+[source,json]
+----
+{
+  "schema": "ijson-jcs/intake-record/1",
+  "channel": "authority-watch",
+  "channel_version": "0.1.0",
+  "record_id": "<UUIDv8>",
+  "observed": "2026-12-05T16:00:00Z",
+  "kind": "revision-candidate",
+  "subject": {
+    "repository": "metadatastician/standards",
+    "revision": "<40-hex>"
+  },
+  "evidence": [
+    { "kind": "source", "uri": "https://...", "sha256": "<64-hex>" }
+  ],
+  "review": {
+    "decision": "approved",
+    "reviewer": "<channel-local reviewer id>",
+    "decided": "2026-12-05T16:05:00Z"
+  },
+  "summary": "one line, plain text"
+}
+----
+
+`kind` is a closed set. Version 1 has two values:
+
+`revision-candidate`::
+  "Prove and propose this standards revision." The only kind that reaches the
+  core. `subject.revision` must be a full 40-hex commit of the pinned
+  repository, and it then goes through `ancestry.sh` and the whole of
+  `verify.sh` exactly as a detected head does. A channel cannot choose a
+  shorter path.
+
+`authority-notice`::
+  "An authoritative source changed; a human should look." It never moves the
+  pin. Admission produces an intake receipt and a tracking issue, nothing else.
+  Most authority-watch output would be this shape, because authority-watch
+  detects and preserves evidence about a publication and does not determine
+  legal effect autonomously *(verified: product boundary)*. A changed source is
+  a reason to change the standards, not a standards revision itself, so it has
+  to land in standards first and come back through `revision-candidate`.
+  *(Corrected:)* the first draft used an erratum to RFC 7493 or RFC 8785 as the
+  example. authority-watch has no such source today. Its only profile is
+  `uk-insolvency`, whose sources are UK legislation, guidance, case law and the
+  Gazette, and all of them are disabled. No profile watches the IETF. An RFC
+  channel would need a new authority-watch profile first.
+
+Field rules: unknown members are refused (a later schema version adds them);
+times are UTC RFC 3339 with `Z`; digests are lower-case hex; `record_id` is
+UUIDv8 per SR-004 and is never reused.
+
+== Signature and receipt requirements
+
+* Each record travels with `<record>.sig`, made by
+  `gpg --detach-sign` over the exact record bytes. *(Corrected:)*
+  authority-watch does not produce this today; see "What authority-watch does
+  and does not provide" below.
+  `intake.sh` checks it with `gpg --verify`, using a throwaway keyring that
+  holds only the channel's allowed public keys from the registry, so no key in
+  any other keyring can satisfy it. The signer's full 40-hex fingerprint goes
+  in the intake receipt.
+* The signature covers bytes, not meaning, so the record must already be
+  canonical before signing. A record that is not canonical is refused, not
+  re-canonicalised: re-serialising would change the signed bytes.
+* `upstream-drift` runs inside this repository's own workflow and has no key of
+  its own. Its records are unsigned and the registry says so
+  (`signature: none`). That is the only unsigned channel, and it may only emit
+  `revision-candidate` for the head it just read.
+* Intake receipt, schema `ijson-jcs/intake-receipt/1`, written under
+  `.ci/intake/receipts/`: `record_sha256`, `channel`, `kind`,
+  `signer_fingerprint` (or `none`), `review.decision`, `admitted` (UTC),
+  `source.commit`. Estate-file canonical JSON, like the standards receipts, and
+  never rewritten.
+* The standards receipt gains `intake.receipt_sha256`. `delta.sh accept` then
+  requires exactly one intake receipt in the tarball whose `record_sha256`
+  matches, in addition to its current rules.
+* Signing *keys* are owner-provisioned, like `STANDARDS_SIGNING_KEY`. This ADR
+  names where a fingerprint goes; it does not choose or create any key.
+
+== Review gate
+
+. *Channel review.* A `revision-candidate` must carry
+  `review.decision: "approved"`. Anything else, or no `review`, is refused with
+  `INTAKE_UNREVIEWED`. authority-watch models human review as a state
+  machine *(verified)*: the states `first_review_completed` and
+  `second_review_completed` precede `approved`, and `canAdvance` rejects any
+  skip. Its professional review workflow is not implemented
+  (`AFFIRMATION.adoc`), so routing changes through human review is a
+  prerequisite for the adapter and channel, not an existing gate. Nothing in it
+  names a reviewer-id format, so
+  `review.reviewer` stays "channel-local". Its records would arrive with this
+  filled in once an adapter writes them.
+  `upstream-drift` is exempt, because the pull request is its review.
+. *Pipeline review.* Unchanged: the core opens one draft pull request with the
+  receipts in its body, and a human merges it. No channel, and no record kind,
+  can merge, approve or mark ready.
+. An `authority-notice` needs no `approved` decision to be admitted, because
+  admitting it only creates an issue for a human.
+
+== Failures: typed and loud
+
+Every refusal uses the `lib.sh` exit codes and one token, printed as
+`::error title=intake::<TOKEN> <detail>` and on stderr, and the job fails. The
+record and signature are kept as a workflow artifact so the refusal can be
+inspected.
+
+[cols="2,1,4",options="header"]
+|===
+| Token | Exit | Meaning
+
+| `INTAKE_UNREADABLE` | 2 | record or signature missing, unreadable, too large
+| `INTAKE_TOOL_MISSING` | 2 | `gpg`, `jq` or the binary is not on PATH
+| `INTAKE_UNKNOWN_CHANNEL` | 2 | channel not in the registry
+| `INTAKE_CHANNEL_DISABLED` | 2 | channel present with `enabled: false`
+| `INTAKE_NOT_IJSON` | 3 | not I-JSON (duplicate names, lone surrogates, unsafe numbers)
+| `INTAKE_NOT_CANONICAL` | 3 | I-JSON but not JCS + one line feed
+| `INTAKE_SCHEMA` | 3 | wrong schema id, missing or unknown member, bad field form
+| `INTAKE_BAD_SIGNATURE` | 3 | signature does not verify over the bytes
+| `INTAKE_UNTRUSTED_SIGNER` | 3 | verifies, but not with a key allowed for this channel
+| `INTAKE_KIND_NOT_ALLOWED` | 3 | channel may not emit this kind
+| `INTAKE_UNREVIEWED` | 3 | `revision-candidate` without an approved review
+| `INTAKE_WRONG_SUBJECT` | 3 | repository is not the pinned one, or revision not 40-hex
+| `INTAKE_REPLAY` | 3 | this `record_sha256` or `record_id` already has an intake receipt
+| `INTAKE_NOT_AHEAD` | 3 | revision is the pin or not ahead of it (`ancestry.sh`)
+|===
+
+Exit 1 is not a refusal: it means "admitted, there is work" (the same meaning
+as drift today). Exit 0 means "admitted, nothing to do" (a candidate equal to a
+revision already being proposed). No path returns 0 because it could not look.
+
+== Channel registry
+
+`.ci/intake-channels.kyaml`, KYAML per canon, reviewed in pull requests like
+`.ci/pins.sh`. A sketch:
+
+[source,yaml]
+----
+{
+  schema: "ijson-jcs/intake-channels/1",
+  channels: [
+    {
+      id: "upstream-drift",
+      enabled: true,
+      kinds: ["revision-candidate"],
+      transport: "internal",
+      signature: "none",
+      review: "pull-request",
+    },
+    {
+      id: "authority-watch",
+      enabled: false,  # until the owner provisions its signer
+      kinds: ["revision-candidate", "authority-notice"],
+      transport: "dispatch-file",
+      signature: "gpg",
+      allowed_keys: ".ci/intake/authority-watch.pub.asc",
+      review: "channel-then-pull-request",
+      owner: "metadatastician/authority-watch",
+    },
+  ],
+}
+----
+
+Transports are a closed set as well: `internal` (the workflow's own step) and
+`dispatch-file` (record and signature passed as base64 `workflow_dispatch`
+inputs, or committed under `.ci/intake/inbox/` in a reviewed pull request).
+Neither pulls from the network, which suits an offline, manual-first channel
+*(verified: the README says "offline, manual-only mode", all monitoring
+disabled)*. A new transport is a core change and needs its own ADR. A new
+channel that uses an existing transport does not.
+
+== Where intake runs
+
+`intake.sh` parses untrusted input, so it runs in the no-secret `verify` job,
+before `propose.sh`. The admitted record and intake receipt join the delta
+tarball, and `delta.sh accept` in the `publish` job checks them again against
+the base checkout's registry. The publish job never trusts the verify job's
+verdict on its own, which is the rule #64 already set for the proposal.
+
+== Alternatives considered
+
+Wire authority-watch straight into the workflow::
+  Rejected by the owner ruling: it makes the second source a rewrite.
+Let authority-watch open pull requests here itself::
+  Skips the receipts, the job split and the single-proposal rule, and needs a
+  write credential outside this repository.
+A `repository_dispatch` webhook::
+  An online push into an offline, manual-first tool *(verified)*, and it adds a
+  credential that can trigger runs. It can be added later as a transport
+  through its own ADR.
+One record kind ("change")::
+  Blurs "move the pin" and "look at this". Keeping them apart lets most
+  authority-watch output be admitted without ever touching the pin.
+
+== Consequences
+
+* The core keeps its guarantees; intake adds one admission step in front.
+* `upstream-drift` gets a registry entry and an implicit record, so the test
+  suite can treat both channels the same way.
+* Each `INTAKE_*` token needs a negative control in
+  `scripts/tests/standards-inputs-test.sh`, as each existing failure has, plus a
+  clean control that a valid signed record is admitted.
+* authority-watch stays `enabled: false` until its signer is provisioned. A
+  disabled channel is a loud refusal, not a silent no-op.
+
+== What authority-watch does and does not provide
+
+Checked against `metadatastician/authority-watch` (public) on 2026-12-05.
+
+[cols="2,1,4",options="header"]
+|===
+| Statement in the first draft | Result | What the repository says
+
+| It is offline and manual-first
+| Verified
+| README: "currently operates in offline, manual-only mode with all automated
+  monitoring disabled". Source adapters are not implemented.
+
+| It routes changes through human review
+| Partly verified
+| README and `docs/governance/review-policy.adoc` define 37 review states, two
+  separate review steps, then `approved`, `tested`, `signed`, `published`, and
+  `canAdvance` rejects skipped states. That is a state model only: the
+  professional review workflow is listed as not implemented in
+  `AFFIRMATION.adoc`, so human review is a prerequisite for the adapter, not an
+  existing gate.
+
+| Its "signed updates" are SSH signatures
+| Corrected (ADR now uses GPG)
+| No signature exists yet. `docs/architecture/trust-model.adoc` says the
+  initial core "emits no production signature and contains no embedded key";
+  the intended model follows TUF (offline root, narrow online roles).
+  `AFFIRMATION.adoc` says it will be signed "with the maintainer's GPG key"
+  once signing is configured. `signing-policy.adoc` keeps production private
+  keys out of Git.
+
+| It emits something shaped like an intake record
+| Corrected
+| It emits observation digests and, later, signed bundles for regulated
+  software consumers (target consumer `metadatastician/sim-insolvency`). There
+  is no I-JSON/JCS output and no channel record. An adapter would have to be
+  written; this ADR does not assume one exists.
+
+| Its output is mostly notices about RFCs
+| Corrected
+| Its only profile is `uk-insolvency`; no source is an RFC or IETF document.
+
+| Version `0.3.0` in the example record
+| Corrected
+| `AFFIRMATION.adoc` gives version `0.1.0`, and the example now uses it.
+|===
+
+Consequences for this ADR:
+
+* The decision (a pluggable channel in front of an unchanged core) stands, and
+  its review gate matches the review states authority-watch defines.
+* The signature requirement is a requirement on a future adapter, not a
+  description of authority-watch. The owner ruled for GPG (2026-12-05), to match
+  `AFFIRMATION.adoc`, so this ADR now specifies GPG.
+* The `authority-watch` channel stays `enabled: false`. Until authority-watch
+  has a profile for a source the standards depend on, and an adapter that writes
+  intake records, there is nothing for the channel to carry.
+
+[[open]]
+== Open questions (for the owner, by selector)
+
+. *Signature scheme.* Decided: GPG (owner ruling, 2026-12-05). Which key signs
+  is still the owner's to provision.
+. *Which sources.* Decided: yes, authority-watch should gain a profile watching
+  RFC 8785 and RFC 7493, with an I-JSON/JCS adapter. Proposed in an issue on
+  `metadatastician/authority-watch`. Until it exists the channel has no
+  relevant output.
+. *Notice handling.* Should an `authority-notice` open an issue here, or only be
+  recorded? (Recommendation: open an issue, so it cannot be lost.)
+. *Record format home.* Should `ijson-jcs/intake-record/1` live here or in
+  `metadatastician/standards` so other repositories can reuse it?
+  (Recommendation: here first, move once a second repository needs it.)
+. *Licence header.* This file follows the repository's existing docs (MPL-2.0).
+  SR-009 Rule 1 points prose at CC-BY-SA-4.0. Reported, not changed.

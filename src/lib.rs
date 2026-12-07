@@ -67,8 +67,11 @@
 #![allow(clippy::needless_doctest_main)]
 
 mod error;
+mod framing_core;
 mod ijson;
+mod ijson_core;
 mod jcs;
+mod jcs_core;
 mod jsonld;
 mod profile;
 mod records;
@@ -154,11 +157,11 @@ pub use serde_json::Value;
 /// rejected (RFC 7493 §2.3) during parsing, since a parsed `Value` can no
 /// longer show that a duplicate existed.
 ///
-/// For the same reason those modes check integer tokens in the text itself:
-/// an integer beyond the `i64`/`u64` range reaches the `Value` as a float,
-/// so a token outside ±(2^53−1) such as `18446744073709551616` is an
-/// `UnsafeInteger` error read from `input`, not from the `Value`. Float
-/// tokens (`1.5`, `1e30`) are accepted.
+/// Those modes read numbers with the RFC 8785 binary64 model: an integer
+/// token beyond ±(2^53−1) such as `9007199254740993` rounds to the nearest
+/// double, a nonzero token that underflows reads as `0`, and one that
+/// overflows is rejected. Use strings for exact large integers.
+/// [`validate_i_json`] still refuses an unsafe integer in a `Value` you built.
 pub fn parse_json(input: &str, mode: JsonMode) -> Result<Value, IJsonError> {
     let parsed = match mode {
         JsonMode::Loose => serde_json::from_str(input),
@@ -170,12 +173,10 @@ pub fn parse_json(input: &str, mode: JsonMode) -> Result<Value, IJsonError> {
         JsonMode::Loose => Ok(value),
         JsonMode::Strict => {
             ijson::validate_i_json(&value)?;
-            strict::check_integer_tokens(input)?;
             Ok(value)
         }
         JsonMode::Canonical => {
             ijson::validate_canonicalizable(&value)?;
-            strict::check_integer_tokens(input)?;
             Ok(value)
         }
     }
@@ -183,30 +184,26 @@ pub fn parse_json(input: &str, mode: JsonMode) -> Result<Value, IJsonError> {
 
 /// Parse JSON using the RFC 8785 binary64 number model.
 ///
-/// This opt-in reader accepts the complete numeric output of [`to_jcs`],
-/// including integral doubles above 2^53-1. Every number is rounded to binary64;
-/// e.g. `9007199254740993` becomes `9007199254740992`. Use [`parse_json`] with
-/// [`JsonMode::Strict`] when integer-token precision must be preserved.
-/// Duplicate keys, noncharacters, lone surrogates, excessive nesting,
-/// non-finite numbers and trailing input are still rejected. A nonzero token
-/// that underflows (`1e-400`) rounds to zero; one that overflows is rejected.
-/// Nesting is limited to 127 levels (the serde_json recursion limit). This parses the
-/// JCS data model; it does not require the input's whitespace or key order to
-/// already be canonical. No string normalization is performed.
+/// Equivalent to [`parse_json`] with [`JsonMode::Canonical`]; kept as an
+/// explicit entry point for callers reparsing [`to_jcs`] output, including
+/// integral doubles above 2^53-1. Every number is rounded to binary64
+/// (`9007199254740993` becomes `9007199254740992`); a nonzero token that
+/// underflows (`1e-400`) rounds to zero and one that overflows is rejected.
+/// Duplicate keys, noncharacters, lone surrogates, nesting beyond 127 levels
+/// (the serde_json recursion limit), non-finite numbers and trailing input are
+/// rejected. Whitespace and key order need not be canonical, and no string
+/// normalization is performed.
 ///
 /// ```
-/// use ijson_jcs::{JsonMode, parse_jcs, parse_json, to_jcs_string};
+/// use ijson_jcs::{parse_jcs, to_jcs_string};
 /// let bytes = "10000000000000000";
-/// assert!(parse_json(bytes, JsonMode::Strict).is_err());
 /// assert_eq!(to_jcs_string(&parse_jcs(bytes)?).unwrap(), bytes);
 /// # Ok::<(), ijson_jcs::IJsonError>(())
 /// ```
 pub fn parse_jcs(input: &str) -> Result<Value, IJsonError> {
-    let value =
-        strict::from_str_binary64(input).map_err(|source| IJsonError::ParseError { source })?;
-    ijson::validate_canonicalizable(&value)?;
-    Ok(value)
+    parse_json(input, JsonMode::Canonical)
 }
+
 /// Parse JSON bytes with the specified mode
 pub fn parse_json_bytes(input: &[u8], mode: JsonMode) -> Result<Value, IJsonError> {
     let input_str =
@@ -267,53 +264,32 @@ mod tests {
         assert!(!is_valid_i_json_bytes(b"{\"k\":1,\"k\":2}"));
     }
 
-    /// Strict and Canonical refuse an integer token beyond `u64`/`i64`, at
-    /// top level and nested, naming the token and its path; Loose accepts it.
+    /// Strict and Canonical read an integer token beyond 2^53-1 as the
+    /// nearest binary64 (RFC 8785), top level and nested; overflow past the
+    /// binary64 range is still refused. A constructed `Value` is still checked.
     #[test]
-    fn test_over_range_integer_tokens_refused() {
-        for (input, token, path) in [
-            ("18446744073709551616", "18446744073709551616", ""),
-            ("[18446744073709551617]", "18446744073709551617", "0"),
-            ("[-9223372036854775809]", "-9223372036854775809", "0"),
+    fn test_over_range_integer_tokens_read_as_binary64() {
+        for (input, canon) in [
+            ("9007199254740993", "9007199254740992"),
+            ("18446744073709551616", "18446744073709552000"),
+            ("[-9223372036854775809]", "[-9223372036854776000]"),
             (
                 r#"{"ttl":18446744073709551616}"#,
-                "18446744073709551616",
-                "ttl",
-            ),
-            (
-                r#"{"a":[1,{"b":[2,-99999999999999999999999]}]}"#,
-                "-99999999999999999999999",
-                "a/1/b/1",
+                r#"{"ttl":18446744073709552000}"#,
             ),
         ] {
-            let want = ValidationError::UnsafeInteger {
-                value: token.to_string(),
-                path: path.to_string(),
-            };
             for mode in [JsonMode::Strict, JsonMode::Canonical] {
-                let err = parse_json(input, mode).unwrap_err();
-                assert_eq!(err.as_validation_error(), Some(&want), "{mode}: {input}");
-                let err = parse_json_bytes(input.as_bytes(), mode).unwrap_err();
-                assert_eq!(err.as_validation_error(), Some(&want), "{mode}: {input}");
+                let v = parse_json(input, mode).unwrap();
+                assert_eq!(to_jcs_string(&v).unwrap(), canon, "{mode}: {input}");
+                let v = parse_json_bytes(input.as_bytes(), mode).unwrap();
+                assert_eq!(to_jcs_string(&v).unwrap(), canon, "{mode}: {input}");
             }
             assert!(parse_json(input, JsonMode::Loose).is_ok(), "Loose: {input}");
         }
-        assert!(!is_valid_i_json_string(r#"{"ttl":18446744073709551616}"#));
-        assert!(!is_valid_i_json_bytes(b"[18446744073709551616]"));
-    }
-
-    /// The token check reports the same path as `validate_i_json` reports
-    /// for an unsafe integer at the same place.
-    #[test]
-    fn test_over_range_path_matches_validate_i_json() {
-        let path = |n: &str| {
-            let input = format!(r#"{{"a":[1,{{"b~/c":[2,{n}]}}]}}"#);
-            let err = parse_json(&input, JsonMode::Strict).unwrap_err();
-            err.as_validation_error().unwrap().path().to_string()
-        };
-        // 2^53 + 1 fits a u64, so `validate_i_json` refuses it from the Value.
-        assert_eq!(path("9007199254740993"), "a/1/b~0~1c/1");
-        assert_eq!(path("18446744073709551616"), "a/1/b~0~1c/1");
+        assert!(is_valid_i_json_string(r#"{"ttl":18446744073709551616}"#));
+        assert!(parse_json("1e400", JsonMode::Strict).is_err());
+        let big = Value::Array(vec![Value::Number(u64::MAX.into())]);
+        assert!(validate_i_json(&big).is_err());
     }
 
     /// Safe-range integers, float tokens and over-range digits inside

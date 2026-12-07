@@ -154,7 +154,10 @@ binary="$(cd -- "$binary_dir" && pwd)/${binary##*/}"
 
 if [ "$no_build" -eq 0 ]; then
   ijson_require cargo "cargo test needs the toolchain"
-  if (cd "$root" && cargo test --locked --all-features); then
+  # The receipt for $rev is written only after every check passes, so the
+  # suite's "a receipt covers the pin" test must be told this revision is the
+  # candidate being proved, or the pipeline could never move the pin.
+  if (cd "$root" && IJSON_STANDARDS_CANDIDATE="$rev" cargo test --locked --all-features); then
     ok "cargo-test"
   else
     bad "cargo-test" "cargo test --locked --all-features failed"
@@ -195,9 +198,10 @@ expect_exit 2 "standards-gate-missing-tool" \
 expect_exit 2 "standards-gate-missing-path" \
   env IJSON_JCS="$binary" bash "$gate" "$tmpdir/does-not-exist"
 
-# This repository's own machine-readable JSON is held to J-1 as well.
+# This repository's own tracked JSON (.ci, interop, docs, the good fixtures) is
+# held to J-1 as well; add a directory here when a new JSON file lands elsewhere.
 own_paths=()
-for own in "$root/.ci" "$root/interop"; do
+for own in "$root/.ci" "$root/interop" "$root/docs" "$root/tests/fixtures/standards/good"; do
   if [ -d "$own" ]; then
     own_paths+=("$own")
   fi

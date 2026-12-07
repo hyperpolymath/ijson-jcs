@@ -251,9 +251,8 @@ fn revision_log_ends_at_the_pin() {
 #[test]
 fn receipts_are_estate_canonical_and_accepted() {
     let dir = root().join(".ci/receipts");
-    if !dir.is_dir() {
-        return;
-    }
+    assert!(dir.is_dir(), ".ci/receipts is missing");
+    let mut covers_pin = false;
     for entry in fs::read_dir(&dir).expect("read .ci/receipts") {
         let path = entry.expect("directory entry").path();
         if path.extension().and_then(|e| e.to_str()) != Some("json") {
@@ -293,7 +292,19 @@ fn receipts_are_estate_canonical_and_accepted() {
             "{} records no checks",
             path.display()
         );
+        if value["standards"]["revision"] == pin("STANDARDS_REV").as_str() {
+            covers_pin = true;
+        }
     }
+    // verify.sh runs this suite *before* it writes the receipt for the
+    // candidate, so while it proves the revision it is verifying the receipt
+    // cannot exist yet. Exempt exactly that one revision, and only then.
+    let candidate = std::env::var("IJSON_STANDARDS_CANDIDATE").unwrap_or_default();
+    let candidate_pin = !candidate.is_empty() && candidate == pin("STANDARDS_REV");
+    assert!(
+        covers_pin || candidate_pin,
+        "no accepted receipt records the pinned standards revision"
+    );
 }
 
 /// Every vector directory is complete, and the manifest covers exactly them.

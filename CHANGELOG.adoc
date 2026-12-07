@@ -1,7 +1,14 @@
 // SPDX-License-Identifier: CC-BY-SA-4.0
 = ijson-jcs changelog
 
-== Unreleased (before any 0.1 tag)
+== Unreleased
+
+Nothing yet.
+
+== 0.1.0 (2026-12-07)
+
+The first tagged release. standards pins it for the `check-jsonl` command
+that its JSON gate calls (`scripts/check-ijson-jcs.sh`, metadatastician/standards#1777).
 
 === Breaking
 
@@ -32,6 +39,9 @@
   strict integer-token profile would reject. That profile and that refusal
   went with the binary64 number model; `fix` rounds an integer beyond
   ±(2^53−1) and installs it.
+
+* The Creusot harness test `contracts_parse` compiles again: its `syn`
+  dev-dependency is back on major 2, the one `pearlite-syn` 0.16 uses.
 
 === Changed
 

@@ -13,4 +13,7 @@ pub mod ijson_core;
 #[path = "../../../src/framing_core.rs"]
 pub mod framing_core;
 
+#[path = "../../../src/gate_core.rs"]
+pub mod gate_core;
+
 pub mod controls;

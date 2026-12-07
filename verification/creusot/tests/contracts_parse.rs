@@ -93,6 +93,7 @@ fn every_contract_is_well_formed_pearlite() {
         ("../../src/jcs_core.rs", 37),
         ("../../src/ijson_core.rs", 7),
         ("../../src/framing_core.rs", 13),
+        ("../../src/gate_core.rs", 10),
         ("src/controls.rs", 8),
     ] {
         let contracts = contracts_in(file);

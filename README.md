@@ -193,6 +193,7 @@ ijson-jcs fix FILE...          Rewrite each valid FILE in canonical form
 ijson-jcs canon                Canonicalise stdin to stdout (JCS bytes, no LF)
 ijson-jcs check-jsonl FILE...  Report whether each JSON Lines FILE is canonical
 ijson-jcs fix-jsonl FILE...    Rewrite each JSON Lines FILE, one record per line
+ijson-jcs gate [--enforce] [PATH...]  Scan a tree for non-canonical JSON / JSON Lines
 ijson-jcs jsonld               Canonicalise a JSON-LD document on stdin
 ijson-jcs --help               Show help
 ijson-jcs --version            Show the version
@@ -225,6 +226,15 @@ error rather than a silent no-op.
 **JSON Lines.** `check-jsonl`/`fix-jsonl` apply the same verdicts one record per
 line: no blank lines, one record per line, exactly one final line feed. A
 missing final line feed is `NOT CANONICAL`; a blank line is `INVALID`.
+
+**Gate.** `gate [--enforce] [PATH...]` is the estate's I-JSON/JCS gate in one
+process: it walks the tree (no symlinks, skipping `.git`, `node_modules`,
+`target`, `_build`), checks `*.json` as estate files and `*.jsonl` as JSON
+Lines, skips the tool-demanded JSONC carve-outs and counts them, prints one
+line per finding and a summary. Report-only exits 0; `--enforce` exits 1 on a
+finding; exit 2 means it could not look (missing path, unlistable directory,
+internal failure) and prints no report. The contract is JSON-POLICY section 3a
+in metadatastician/standards; this implements it and does not redefine it.
 
 **JSON-LD.** `jsonld` canonicalises a JSON-LD *document* — contexts are never
 fetched, expanded or compacted. This is **not** RDF dataset canonicalisation
@@ -404,6 +414,7 @@ ijson-jcs/
 │   ├── ijson_core.rs   # Proof-facing I-JSON string core
 │   ├── jcs_core.rs     # Proof-facing JCS ordering/escaping core
 │   ├── framing_core.rs # Proof-facing JSON Lines framing core
+│   ├── gate_core.rs    # Proof-facing gate verdict, exit code and name rules
 │   └── bin/
 │       └── ijson-jcs.rs  # Command-line tool
 ├── tests/              # cli, profile, records, jsonld, properties, rfc8785,

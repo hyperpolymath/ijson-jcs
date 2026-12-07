@@ -541,6 +541,71 @@ Census for this section: 6 obligations. `PROVEN` 0, `PROVEN-WITH-AXIOMS` 0,
 `TESTED` 6, `ASSUMED` 0, `OPEN` 0. Under the beta gate `TESTED` blocks the
 tag exactly as `OPEN` does.
 
+== `src/gate_core.rs`: the gate's verdict, exit code and name rules
+
+`ijson-jcs gate` is the in-binary form of the standards repository's
+`scripts/check-ijson-jcs.sh`; the contract it implements is JSON-POLICY
+section 3 there, and this file does not redefine it. *No verifier has been
+run.* `src/gate_core.rs` is dependency-free and included by path in
+`verification/creusot`; its 10 contracts parse as Pearlite
+(`verification/creusot/tests/contracts_parse.rs`) and are otherwise
+unchecked. No Verus model exists for it.
+
+[cols="3,3,3,1,3",options="header"]
+|===
+|Obligation |Creusot / Pearlite scope |Verus scope |Status |Reason / evidence
+
+|G-1 `Verdict::worse` returns one of its two arguments and is never lower
+than either, so a file's verdict cannot be improved by a later canonical
+record
+|Creusot on `Verdict::worse` and `rank`
+|Not modelled
+|`TESTED`
+|Proof not run. `invalid_outranks_not_canonical_outranks_canonical`
+(all 9 pairs, symmetric).
+
+|G-2 `exit_code(enforce, tally)` is 1 exactly when `enforce` holds and the
+tally has a not-canonical or invalid file, else 0
+|Creusot on `exit_code` and `Tally::has_findings`
+|Not modelled
+|`TESTED`
+|Proof not run. `exit_code_is_one_only_when_enforcing_with_findings`, and
+`tests/gate.rs` through the binary. Exit 2 (could not look) is returned by
+the binary before any verdict exists and is *not* covered by this
+obligation.
+
+|G-3 `Tally` counters saturate and never panic
+|Creusot on `Tally::add` and `skip` (termination only)
+|Not modelled
+|`TESTED`
+|Proof not run. `counters_saturate_instead_of_panicking`.
+
+|G-4 `is_jsonc_carve_out` is the shell `case` rule the first gate used, and
+`is_pruned_name` and `kind_of` select exactly the names the first gate's
+`find` did
+|Creusot on `ends_with` (a full postcondition); the carve-out and name
+predicates are unspecified
+|Not modelled
+|`TESTED`
+|Proof not run. `carve_out_matches_the_shell_case_rule`,
+`names_select_the_checker`, and a 26-case tree differential against the
+shell script.
+
+|G-5 The gate never passes a file it did not verify: a read error, a size
+limit, an unparseable input and a panic in the checker all classify as
+`Invalid`; an unlistable directory or missing path exits 2 before any
+report
+|Not expressible: needs I/O and `catch_unwind`
+|Not modelled
+|`TESTED`
+|Not written. `tests/gate.rs` (oversized file, symlinks, dangling path,
+unlistable directory as an unprivileged user by hand).
+|===
+
+Census for this section: 5 obligations. `PROVEN` 0, `PROVEN-WITH-AXIOMS` 0,
+`TESTED` 5, `ASSUMED` 0, `OPEN` 0. Under the beta gate `TESTED` blocks the
+tag exactly as `OPEN` does.
+
 == `src/bin/ijson-jcs.rs`: the command-line tool
 
 In scope for beta by the same ruling. Nothing is written yet, by agreement
@@ -676,8 +741,8 @@ itself proved
 |That the workload ran correctly. No performance claim without a baseline
 |===
 
-Whole ledger after this section: J 9, R 7, F 6, C 5: 27 obligations.
-`PROVEN` 0, `PROVEN-WITH-AXIOMS` 0, `TESTED` 19, `ASSUMED` 0, `OPEN` 8.
+Whole ledger after this section: J 9, R 7, F 6, G 5, C 5: 32 obligations.
+`PROVEN` 0, `PROVEN-WITH-AXIOMS` 0, `TESTED` 24, `ASSUMED` 0, `OPEN` 8.
 Assumptions: 8, all `ASSUMED`. The plan table for `parse_jcs` earlier in this
 file predates these sections and is not counted twice.
 

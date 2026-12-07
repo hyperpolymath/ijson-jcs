@@ -18,7 +18,7 @@ fixture() {
   cp scripts/proofs/gate.sh "$dir/scripts/proofs/"
   cp rust-toolchain.toml "$dir/"
   printf '[build]\n' >"$dir/.cargo/config.toml"
-  cp src/jcs_core.rs src/ijson_core.rs src/framing_core.rs "$dir/src/"
+  cp src/jcs_core.rs src/ijson_core.rs src/framing_core.rs src/gate_core.rs "$dir/src/"
   cp -r verification/creusot "$dir/verification/"
   rm -rf "$dir/verification/creusot/target"
   git -C "$dir" init -q

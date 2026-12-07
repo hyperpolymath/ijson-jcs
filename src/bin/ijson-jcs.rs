@@ -341,10 +341,9 @@ fn gate_walk(path: &Path, found: &mut Vec<(Vec<u8>, ijson_jcs::Kind)>) -> Result
             let entry = entry.map_err(|e| format!("{}: {e}", path.display()))?;
             gate_walk(&entry.path(), found)?;
         }
-    } else if metadata.is_file()
-        && let Some(kind) = name.as_deref().and_then(ijson_jcs::kind_of)
-    {
-        found.push((path_bytes(path.as_os_str()), kind));
+    } else if metadata.is_file() {
+        let kind = name.as_deref().and_then(ijson_jcs::kind_of);
+        found.extend(kind.map(|kind| (path_bytes(path.as_os_str()), kind)));
     }
     Ok(())
 }

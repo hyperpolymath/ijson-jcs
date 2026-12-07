@@ -21,7 +21,7 @@ use serde_json::{Map, Number, Value};
 use std::fmt;
 use std::sync::OnceLock;
 
-use crate::ijson::SAFE_UINT_MAX;
+use crate::ijson_core;
 
 /// A `serde_json::Value` that was deserialized with duplicate keys rejected.
 struct StrictValue(Value);
@@ -51,7 +51,7 @@ impl<'de> Visitor<'de> for StrictVisitor {
 
     /// Accept an integer token: exact within ±(2^53−1), else rounded to binary64.
     fn visit_i64<E: de::Error>(self, v: i64) -> Result<Value, E> {
-        if v.unsigned_abs() <= SAFE_UINT_MAX {
+        if ijson_core::is_safe_i64(v) {
             Ok(Value::Number(v.into()))
         } else {
             self.visit_f64(v as f64)
@@ -60,7 +60,7 @@ impl<'de> Visitor<'de> for StrictVisitor {
 
     /// Accept a non-negative integer token: exact within 2^53−1, else rounded.
     fn visit_u64<E: de::Error>(self, v: u64) -> Result<Value, E> {
-        if v <= SAFE_UINT_MAX {
+        if ijson_core::is_safe_u64(v) {
             Ok(Value::Number(v.into()))
         } else {
             self.visit_f64(v as f64)

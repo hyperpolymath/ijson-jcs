@@ -302,7 +302,8 @@ fn path_bytes(path: &std::ffi::OsStr) -> Vec<u8> {
     }
     #[cfg(not(unix))]
     {
-        path.to_string_lossy().into_owned().into_bytes()
+        // JSON-POLICY 3a shows paths with `/`; the carve-out rule matches on it.
+        path.to_string_lossy().replace('\\', "/").into_bytes()
     }
 }
 

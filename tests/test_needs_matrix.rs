@@ -58,7 +58,19 @@ fn bad_evidence_path(path: &str, base: &Path) -> Option<&'static str> {
     let p = Path::new(path);
     if path.is_empty() || path == "-" {
         Some("is empty")
-    } else if p.is_absolute() || p.components().any(|c| matches!(c, Component::ParentDir)) {
+    } else if path.starts_with('/')
+        || path.contains(['\\', ':'])
+        || p.is_absolute()
+        || p.components().any(|c| {
+            matches!(
+                c,
+                Component::ParentDir | Component::RootDir | Component::Prefix(_)
+            )
+        })
+    {
+        // Evidence paths are written with `/` and are repository-relative on
+        // every platform, so a leading `/`, a drive letter or a backslash is
+        // refused even where the host would not call it absolute.
         Some("is absolute or leaves the repository")
     } else if !base.join(p).is_file() {
         Some("is not an existing file")
@@ -161,6 +173,14 @@ fn the_guard_fires_on_planted_false_claims() {
         ),
         (
             "1\tUnit\tSecurity\tpartial\t../outside\n",
+            "absolute or leaves",
+        ),
+        (
+            "1\tUnit\tSecurity\tpartial\tC:\\Windows\\win.ini\n",
+            "absolute or leaves",
+        ),
+        (
+            "1\tUnit\tSecurity\tpartial\ttests\\cli.rs\n",
             "absolute or leaves",
         ),
         ("1\tUnit\tSecurity\tn/a\t-\n", "n/a needs"),

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: CC-BY-SA-4.0
 = ijson-jcs proof scopes
-:revdate: 2026-12-01
+:revdate: 2026-12-07
 
 First-party Rust uses Creusot for implementation verification, Pearlite for
 contracts and ghost specifications, and complementary Verus models. Pearlite
@@ -14,20 +14,21 @@ Engineering proofs are not graded on the Proof Witness ladder (policy §8.1).
 Owner ruling of 2026-12-01: the target is beta with real proofs, and provers
 run from the estate's digest-pinned `hyperpolymath/prover-images`, not from
 toolchains installed in a session. That repository has Agda and Lean images
-only (read at commit `c972dc9`), so no Creusot or Verus obligation has been
-run. The beta gate is in `docs/RELEASING.adoc`; the gate script is
+only (re-read on 2026-12-07 at commit `c11f766`), so no Creusot or Verus
+obligation has been run. The beta gate is in `docs/RELEASING.adoc`; the gate script is
 `scripts/proofs/gate.sh`.
 
 [cols="2,4,4",options="header"]
 |===
 |Production surface |Creusot / Pearlite obligation |Complementary Verus obligation
 |`src/strict.rs`, including the explicit binary64 reader
-|Specify duplicate rejection before insertion, recursive mode propagation,
-complete consumption, depth bounds, integer-token scan and diagnostic paths.
-Treat serde's tokenizer and integer-to-float conversion as explicit trust
-boundaries until their behavior is linked to a verified model.
-|Model lexical integers versus rounded binary64 numbers; prove which input
-policies preserve exact integers and how each model admits canonical output.
+|Specify duplicate rejection before insertion, complete consumption, depth
+bounds, and the one number rule: an integer token within ±(2^53−1) stays an
+exact integer, every other token is the nearest binary64, and a non-finite
+result is refused. Treat serde's tokenizer and integer-to-float conversion as
+explicit trust boundaries until their behavior is linked to a verified model.
+|Model the number rule (exact within ±(2^53−1), rounded outside it) and how
+its results admit canonical output.
 |`src/ijson.rs`
 |Specify Unicode noncharacters, finite-number validation, integer bounds and
 bounded traversal. Verify the actual production predicates and recursion.
@@ -148,7 +149,8 @@ escaped-key case. No proof.
 |Creusot/Pearlite: `parse_jcs` equals `parse_json` in Canonical mode.
 |`parse_jcs` delegates to `parse_json(Canonical)`.
 |`TESTED`
-|`tests/binary64_reader.rs` checks five integer tokens in both modes. No proof.
+|`tests/binary64_reader.rs` compares Strict and Canonical on the same tokens;
+`parse_jcs` is a one-line call to `parse_json` in Canonical mode. No proof.
 |===
 
 === Verifier availability on this host (2026-11-18)
@@ -177,10 +179,11 @@ What did run, and what it is worth:
 |The contracts are well-formed Pearlite. Not type-checked; proves nothing.
 |Proof gate self-test (`scripts/tests/proof-gate-test.sh`)
 |bash, stub verifiers
-|The gate passes on an honest verifier and fails in 10 planted cases
+|The gate passes on an honest verifier and fails in 12 planted cases
 (accepted false control, refused true control, refusal for another reason,
-one false control not refused, unpinned or missing image, empty scope, scope
-not included, dirty inputs, no false control). Not proof evidence.
+control names printed as progress only, one false control not refused,
+unpinned or missing image, empty scope, scope not included, dirty inputs,
+a modified gate script, no false control). Not proof evidence.
 |===
 
 Kani, restated for the whole repository: `src/lib.rs` and
@@ -394,8 +397,11 @@ cannot panic
 0..=0x20FFFF, which contains every code point, plus four larger values; 3
 planted mutants fail it.
 
-|R-2 `is_safe_i64` and `is_safe_u64` decide ±(2^53−1)
-|Creusot on both; Pearlite `safe_integer`
+|R-2 `is_safe_i64` and `is_safe_u64` decide ±(2^53−1); the reader keeps an
+integer token exact when, and only when, they say so
+|Creusot on both; Pearlite `safe_integer`. `StrictVisitor::visit_i64` and
+`visit_u64` call them (since 2026-12-07; before that the reader carried its
+own copy of the comparison)
 |`safe_integer`, proof `safe_integer_is_below_two_to_the_53`
 |`TESTED`
 |Proof not run. Boundary test `safe_integer_boundaries` (11 values, not
@@ -564,10 +570,17 @@ including write failures and usage errors
 |`TESTED`
 |`tests/cli.rs`, including unwritable stdout and stderr (pull request 50).
 
-|C-3 `fix` never installs bytes the strict profile would refuse
-|`files_command`, `records_command`
+|C-3 What `fix` installs is canonical for the estate file profile and reads
+back to the same bytes: running `fix` again changes nothing, and `check`
+accepts it. (Before the readers adopted the binary64 number model this row
+was "never installs bytes the strict profile would refuse"; that guard was
+removed because every canonical output now reads back.)
+|`files_command`, `records_command`; follows from J-8 once that is proved
 |`TESTED`
-|`fix_refuses_to_install_output_outside_the_strict_token_profile`.
+|`fix_rewrites_and_is_idempotent`,
+`fix_installs_integral_doubles_that_reparse_under_binary64`. Note that `fix`
+can change the digits of an integer beyond ±(2^53−1): it rounds to the nearest
+double. The `--help` text said otherwise until 2026-12-07.
 
 |C-4 Replacement is atomic absent a concurrent writer; no temporary file
 is left on any failure path; permission bits are kept
@@ -680,5 +693,20 @@ Whole ledger after this section: J 9, R 7, F 6, C 5: 27 obligations.
 `PROVEN` 0, `PROVEN-WITH-AXIOMS` 0, `TESTED` 19, `ASSUMED` 0, `OPEN` 8.
 Assumptions: 8, all `ASSUMED`. The plan table for `parse_jcs` earlier in this
 file predates these sections and is not counted twice.
+
+== Re-read against `main` on 2026-12-07
+
+Read against commit `15fd882`, after the readers adopted the binary64 number
+model (pull request 60) and the `fix` guards were dropped (pull request 62).
+
+* Every function, test and file this ledger names exists, except one test
+  name under C-3, now corrected.
+* Corrected: the top table's row for `src/strict.rs`, the plan row on entry
+  points, the gate self-test count, R-2 and C-3. No status changed.
+* Executed on that commit: `cargo test --locked --all-features` (188 passed),
+  the contract syntax check, the proof gate self-test (13 cases), and
+  `scripts/proven-coverage.sh` (850 lines, 824 covered, 26 excluded, exit 0).
+* Census unchanged: 27 obligations, `PROVEN` 0, `TESTED` 19, `OPEN` 8; 8
+  `ASSUMED` boundaries. No verifier has been run.
 
 Canonical policy: metadatastician/standards `3-practice/PROOF-POLICY.adoc`.

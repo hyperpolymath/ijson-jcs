@@ -322,7 +322,7 @@ fn cli_vectors() -> Vec<Cli> {
             none,
             0,
             "USAGE:",
-            "ef866ff72dfe4e9cec4c77f4eb5025d03d1cb20137d7e8f280d90de21104915d"
+            "b3f21eba6568b6186f585bedecc4ebb3b7a060198b7afea4b84c94b8f8fee83d"
         ),
         v!(
             "help-short",
@@ -331,7 +331,7 @@ fn cli_vectors() -> Vec<Cli> {
             none,
             0,
             "EXIT STATUS:",
-            "ef866ff72dfe4e9cec4c77f4eb5025d03d1cb20137d7e8f280d90de21104915d"
+            "b3f21eba6568b6186f585bedecc4ebb3b7a060198b7afea4b84c94b8f8fee83d"
         ),
         v!(
             "version",

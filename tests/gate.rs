@@ -17,11 +17,33 @@ struct Run {
     out: String,
 }
 
+/// A scratch directory that removes itself, so a run leaves nothing behind.
+struct Scratch(PathBuf);
+
+impl std::ops::Deref for Scratch {
+    type Target = PathBuf;
+    fn deref(&self) -> &PathBuf {
+        &self.0
+    }
+}
+
+impl AsRef<Path> for Scratch {
+    fn as_ref(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
 /// A fresh scratch tree `t` inside a unique directory; returns the directory.
-fn fresh(tag: &str) -> PathBuf {
+fn fresh(tag: &str) -> Scratch {
     let dir = support::scratch(tag);
     fs::create_dir_all(dir.join("t")).unwrap();
-    dir
+    Scratch(dir)
 }
 
 /// Run `ijson-jcs gate FLAGS... t` in `dir`.
@@ -299,15 +321,17 @@ fn an_unlistable_directory_exits_two_with_no_partial_report() {
     put(&d, "locked/x.json", b"{\"a\":1}\n");
     let locked = d.join("t").join("locked");
     fs::set_permissions(&locked, fs::Permissions::from_mode(0o000)).unwrap();
+    // Probe the directory independently of the gate: root can list a mode-000
+    // directory, an ordinary user cannot. An unlistable one must exit 2 with
+    // no report; only a listable one may be scanned and pass.
+    let listable = fs::read_dir(&locked).is_ok();
     let run = gate(&d, &["--enforce"]);
     fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).unwrap();
-    // Root can read a mode-000 directory, so the assertion only holds for
-    // an ordinary user; where the directory stayed readable the gate is right
-    // to scan it, and the check below is skipped.
-    if run.code == 2 {
-        assert!(!run.out.contains("file(s) checked"), "{}", run.out);
-    } else {
+    if listable {
         assert_eq!(run.code, 0, "{}", run.out);
+    } else {
+        assert_eq!(run.code, 2, "{}", run.out);
+        assert!(!run.out.contains("file(s) checked"), "{}", run.out);
     }
 }
 

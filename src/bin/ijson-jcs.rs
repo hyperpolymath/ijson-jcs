@@ -57,13 +57,18 @@ check-jsonl and fix-jsonl apply the same rule to one record per line: no blank
 lines, one record per line, exactly one final newline. jsonld canonicalises a
 JSON-LD *document* only: contexts are never fetched, expanded or compacted, and
 this is not RDF dataset canonicalisation.
-fix refuses symlinks, hard-linked files (Unix), read-only files and inputs
-whose JCS output would be rejected by the strict integer-token profile.
+fix refuses symlinks, hard-linked files (Unix) and read-only files. An integer
+beyond +/-(2^53-1) is rounded to the nearest double, so fix can change its digits.
 
 EXIT STATUS:
     0  all inputs valid and canonical (check), or all fixed (fix, canon, jsonld)
     1  check: some input valid but not canonical (and none invalid)
     2  invalid/unreadable input, resource limit, write failure, or usage error
+
+gate has its own statuses: 0 report-only (whatever it finds) or no findings;
+1 --enforce with at least one non-canonical or invalid file; 2 it could not
+look (missing path, unlistable directory, usage or output failure, internal
+failure), with no report printed.
 ";
 
 /// Write one diagnostic line to stderr without panicking.

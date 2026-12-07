@@ -246,6 +246,11 @@ fn help_and_usage_errors() {
     let help = String::from_utf8(out.stdout).unwrap();
     assert!(help.contains("ijson-jcs check FILE..."));
     assert!(help.contains("EXIT STATUS"));
+    // The help must not promise a refusal the tool no longer makes: since the
+    // readers adopted the binary64 number model, fix rounds a large integer
+    // and installs it (see fix_installs_integral_doubles_that_reparse_under_binary64).
+    assert!(!help.contains("integer-token profile"));
+    assert!(help.contains("rounded to the nearest double"));
 
     for args in [
         &[][..],

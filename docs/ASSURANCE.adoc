@@ -10,9 +10,10 @@ bytes, and a vector manifest path must use portable separators.
 Run cargo test --locked --all-targets and cargo test --locked --doc.
 The existing RFC 8785 vectors, property tests, CLI tests and standards-pin tests
 remain the executable evidence. Canonical library bytes exclude LF; estate files
-include exactly one LF. Strict integer-token policy is stronger than binary64
-canonicalizability; a large float's JCS bytes may not re-enter the strict token
-profile. JSON-LD document canonicalization is not RDF dataset canonicalization.
+include exactly one LF. Since 2026-12 the strict readers use the RFC 8785
+binary64 number model: an integer token beyond ±(2^53−1) rounds to the nearest
+double, so every canonical output reads back, and exact large integers belong
+in strings. JSON-LD document canonicalization is not RDF dataset canonicalization.
 
 New provisioning, wiki sources and Podman configuration are integration work,
 not a certificate of cross-platform release readiness. Offline compiled Guix

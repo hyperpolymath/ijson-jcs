@@ -26,6 +26,13 @@
 * Standards-revision pins, update proposal scripts, kyq differential vectors,
   counted coverage gate and the proof ledger (`verification/PROOF-STATUS.adoc`).
 
+=== Fixed
+
+* `ijson-jcs --help` no longer says `fix` refuses inputs whose output the
+  strict integer-token profile would reject. That profile and that refusal
+  went with the binary64 number model; `fix` rounds an integer beyond
+  ±(2^53−1) and installs it.
+
 === Changed
 
 * `to_jcs` no longer trusts the sort for member order. After sorting an

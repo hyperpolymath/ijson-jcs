@@ -10,25 +10,29 @@ Ordinary Rust tests are Unproven evidence in that framework's terminology.
 
 The current standard has 18 categories and 14 aspects. Shared schema v2 remains
 17 x 14; it cannot certify the current taxonomy's 252 cells. The companion
-test-needs.tsv assesses every coordinate with one of three statuses, and
-tests/test_needs_matrix.rs refuses any other status, any cited path that does
-not exist, and any `absent` cell that cites evidence.
+test-needs.tsv assesses every coordinate with one of four statuses, and
+tests/test_needs_matrix.rs refuses any other status, any coordinate that is not
+one of the 18 x 14 taxonomy cells (each exactly once), any evidence path that is
+empty, absolute, outside the repository or not a file, and any `absent` cell
+that cites evidence.
 
 * `evidenced`: an executed test or gate in the cited file exercises this
   category for this aspect.
 * `partial`: something executed exists but is narrower than the cell; read the
   cited file for what it does and does not cover.
-* `absent`: nothing executed covers the cell (evidence `-`). No cell is marked
-  not-applicable: that needs a reasoned, reviewable argument, not a default.
+* `absent`: nothing executed covers the cell (evidence `-`).
+* `n/a`: the cell cannot apply, with evidence `rationale: <reviewable reason>`
+  and no path. The taxonomy requires such cells to be justified; none is used
+  yet, and no cell is marked n/a by default.
 
 A cited path shows a test exists; it does not show the test is sufficient.
-Assessment of 2026-12-01: 10 evidenced, 37 partial, 205 absent. The mapping of
-tests to categories is a reading by the maintainer helper of the category names;
-it has not been checked against the normative taxonomy text and should be
-reviewed. Categories Lifecycle, Fuzz and Proof regression have no evidenced or
-partial cell on `main`; fuzz targets and a differential test are in open pull
-requests and count only once merged. A suite passing does not clear this
-acceptance record.
+Assessment of 2026-12-07: 10 evidenced, 39 partial, 203 absent, 0 n/a. The
+mapping of tests to categories is a reading by the maintainer helper of the
+category names; it has not been reviewed by the owner. Lifecycle and Proof
+regression have no evidenced or partial cell. Fuzz has three partial cells
+(smoke runs only, no sustained campaign). Type-safe/Safety is absent: category
+17 needs a deliberately ill-typed program with the compiler error pinned, and
+none exists. A suite passing does not clear this acceptance record.
 
 == Implemented evidence
 * Library, CLI, conformance, RFC 8785, record framing, JSON-LD boundary,

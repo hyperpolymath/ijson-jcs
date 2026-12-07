@@ -29,7 +29,7 @@ false-control = []
 creusot-std = "=0.15.0"
 
 [dev-dependencies]
-pearlite-syn = "=0.15.0"
+pearlite-syn = "=0.16.0"
 proc-macro2 = "1"
 syn = { version = "2", features = ["full", "visit", "extra-traits"] }
 

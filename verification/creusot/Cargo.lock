@@ -29,7 +29,7 @@ version = "0.15.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "848b1d0c5b674f9eb80e144602ab64d8ddcef5033d60a07a5be112b1c931d029"
 dependencies = [
- "pearlite-syn",
+ "pearlite-syn 0.15.0",
  "proc-macro2",
  "quote",
  "syn 2.0.119",
@@ -76,7 +76,7 @@ name = "ijson-jcs-creusot"
 version = "0.0.0"
 dependencies = [
  "creusot-std",
- "pearlite-syn",
+ "pearlite-syn 0.16.0",
  "proc-macro2",
  "syn 2.0.119",
 ]
@@ -103,6 +103,17 @@ name = "pearlite-syn"
 version = "0.15.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ff7afb8267bb550980a04ce048a1f1592af3741fab76d1b364678696efbe2570"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
+
+[[package]]
+name = "pearlite-syn"
+version = "0.16.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d75b792496bc561f515ea8c9d3fc08d47f4f1613cb3ad763f0653cd28b7f6d94"
 dependencies = [
  "proc-macro2",
  "quote",

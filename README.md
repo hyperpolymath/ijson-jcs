@@ -233,7 +233,9 @@ process: it walks the tree (no symlinks, skipping `.git`, `node_modules`,
 Lines, skips the tool-demanded JSONC carve-outs and counts them, prints one
 line per finding and a summary. Report-only exits 0; `--enforce` exits 1 on a
 finding; exit 2 means it could not look (missing path, unlistable directory,
-internal failure) and prints no report. The contract is JSON-POLICY section 3a
+internal failure); a missing path or unlistable directory prints no report, while an
+output failure can follow part of one. Control bytes and backslashes in a
+reported path are shown as `\xNN`. The contract is JSON-POLICY section 3a
 in metadatastician/standards; this implements it and does not redefine it.
 
 **JSON-LD.** `jsonld` canonicalises a JSON-LD *document* — contexts are never

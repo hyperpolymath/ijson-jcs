@@ -430,3 +430,32 @@ fn the_public_rules_match_the_policy() {
     assert_eq!(kind_of(b"a.txt"), None);
     assert!(is_pruned_name(b".git") && !is_pruned_name(b".github"));
 }
+
+#[cfg(unix)]
+#[test]
+fn control_bytes_and_backslashes_in_reported_names_are_escaped() {
+    // A line feed in a name could start a line with `::` and forge a workflow
+    // command in a CI log; a literal backslash is escaped so the form is
+    // unambiguous.
+    let d = fresh("gate-escape");
+    put(&d, "a\n::error::forged\\b\x7f.json", b"{\"b\":1,\"a\":2}\n");
+    put(&d, "plain.json", b"{\"b\":1,\"a\":2}\n");
+    let run = gate(&d, &[]);
+    assert_eq!(run.code, 0, "{}", run.out);
+    assert!(
+        run.out
+            .contains("NOT CANONICAL t/a\\x0A::error::forged\\x5Cb\\x7F.json"),
+        "{}",
+        run.out
+    );
+    assert!(
+        run.out.contains("NOT CANONICAL t/plain.json"),
+        "{}",
+        run.out
+    );
+    assert!(
+        run.out.lines().all(|line| !line.starts_with("::")),
+        "no output line may start a workflow command:\n{}",
+        run.out
+    );
+}

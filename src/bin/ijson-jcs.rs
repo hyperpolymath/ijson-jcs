@@ -68,7 +68,9 @@ EXIT STATUS:
 gate has its own statuses: 0 report-only (whatever it finds) or no findings;
 1 --enforce with at least one non-canonical or invalid file; 2 it could not
 look (missing path, unlistable directory, usage or output failure, internal
-failure), with no report printed.
+failure). A missing path or unlistable directory prints no report; an output
+failure can come after part of one. Control bytes and backslashes in a reported
+path are shown as \\xNN.
 ";
 
 /// Write one diagnostic line to stderr without panicking.
@@ -370,6 +372,23 @@ fn gate_classify(path: &Path, kind: ijson_jcs::Kind, limit: u64) -> ijson_jcs::V
     checked.unwrap_or(Verdict::Invalid)
 }
 
+/// The path as shown in a report: every byte below 0x20, 0x7F and the
+/// backslash becomes `\xNN` (upper-case hex). A file name can hold a line feed,
+/// so printing it raw could start a line with `::` and forge a workflow
+/// command in a CI log. The escape is unambiguous (a literal backslash is
+/// itself escaped) and a path made of ordinary bytes is unchanged.
+fn display_escaped(raw: &[u8]) -> Vec<u8> {
+    let mut shown = Vec::with_capacity(raw.len());
+    for &byte in raw {
+        if byte < 0x20 || byte == 0x7F || byte == b'\\' {
+            shown.extend_from_slice(format!("\\x{byte:02X}").as_bytes());
+        } else {
+            shown.push(byte);
+        }
+    }
+    shown
+}
+
 /// `ijson-jcs gate [--enforce] [PATH...]`: JSON-POLICY section 3.
 ///
 /// Report-only by default (exit 0 whatever it finds); `--enforce` exits 1 on
@@ -423,12 +442,12 @@ fn gate_command(
             Verdict::Canonical => {}
             Verdict::NotCanonical => {
                 out.write_all(b"NOT CANONICAL ")?;
-                out.write_all(shown)?;
+                out.write_all(&display_escaped(shown))?;
                 out.write_all(b"\n")?;
             }
             Verdict::Invalid => {
                 out.write_all(b"INVALID ")?;
-                out.write_all(shown)?;
+                out.write_all(&display_escaped(shown))?;
                 out.write_all(b"\n")?;
             }
         }

@@ -26,12 +26,12 @@ doctest = false
 false-control = []
 
 [dependencies]
-creusot-std = "=0.15.0"
+creusot-std = "=0.16.0"
 
 [dev-dependencies]
-pearlite-syn = "=0.15.0"
+pearlite-syn = "=0.16.0"
 proc-macro2 = "1"
-syn = { version = "2", features = ["full", "visit", "extra-traits"] }
+syn = { version = "3", features = ["full", "visit", "extra-traits"] }
 
 [lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(creusot)'] }

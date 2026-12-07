@@ -329,7 +329,7 @@ fn path_from_bytes(bytes: &[u8]) -> PathBuf {
 ///
 /// Any directory or entry that cannot be read is an error, never a silently
 /// shorter list: a gate that cannot look must not report a pass.
-fn gate_walk(path: &Path, found: &mut Vec<Vec<u8>>) -> Result<(), String> {
+fn gate_walk(path: &Path, found: &mut Vec<(Vec<u8>, ijson_jcs::Kind)>) -> Result<(), String> {
     let name = path.file_name().map(path_bytes);
     if name.as_deref().is_some_and(ijson_jcs::is_pruned_name) {
         return Ok(());
@@ -341,8 +341,10 @@ fn gate_walk(path: &Path, found: &mut Vec<Vec<u8>>) -> Result<(), String> {
             let entry = entry.map_err(|e| format!("{}: {e}", path.display()))?;
             gate_walk(&entry.path(), found)?;
         }
-    } else if metadata.is_file() && name.as_deref().and_then(ijson_jcs::kind_of).is_some() {
-        found.push(path_bytes(path.as_os_str()));
+    } else if metadata.is_file()
+        && let Some(kind) = name.as_deref().and_then(ijson_jcs::kind_of)
+    {
+        found.push((path_bytes(path.as_os_str()), kind));
     }
     Ok(())
 }
@@ -381,44 +383,42 @@ fn gate_command(
     limit: u64,
     out: &mut impl Write,
 ) -> io::Result<u8> {
-    use ijson_jcs::{Tally, Verdict, exit_code, is_jsonc_carve_out, kind_of};
+    use ijson_jcs::{Tally, Verdict, exit_code, is_jsonc_carve_out};
     let default = [PathBuf::from(".")];
     let paths = if paths.is_empty() {
         &default[..]
     } else {
         paths
     };
-    for path in paths {
-        if fs::metadata(path).is_err() {
-            diagnostic(format_args!("{}: scan path does not exist", path.display()));
-            return Ok(EXIT_INVALID);
-        }
-    }
+    // Every way of failing to look shares one exit: a missing path and an
+    // unreadable directory both end here, with no report printed.
     let mut found = Vec::new();
-    for path in paths {
-        if let Err(reason) = gate_walk(path, &mut found) {
-            diagnostic(format_args!("ijson-jcs: cannot scan: {reason}"));
-            return Ok(EXIT_INVALID);
+    let looked = (|| -> Result<(), String> {
+        for path in paths {
+            if fs::metadata(path).is_err() {
+                return Err(format!("{}: scan path does not exist", path.display()));
+            }
         }
+        for path in paths {
+            gate_walk(path, &mut found)
+                .map_err(|reason| format!("ijson-jcs: cannot scan: {reason}"))?;
+        }
+        Ok(())
+    })();
+    if let Err(message) = looked {
+        diagnostic(format_args!("{message}"));
+        return Ok(EXIT_INVALID);
     }
-    found.sort();
+    found.sort_by(|a, b| a.0.cmp(&b.0));
     let mut tally = Tally::default();
-    for raw in &found {
+    for (raw, kind) in &found {
         let shown = raw.strip_prefix(b"./").unwrap_or(raw);
         if is_jsonc_carve_out(shown) {
             tally.skip();
             continue;
         }
         let path = path_from_bytes(raw);
-        let Some(kind) = path
-            .file_name()
-            .map(path_bytes)
-            .as_deref()
-            .and_then(kind_of)
-        else {
-            continue;
-        };
-        let verdict = gate_classify(&path, kind, limit);
+        let verdict = gate_classify(&path, *kind, limit);
         tally.add(verdict);
         match verdict {
             Verdict::Canonical => {}
@@ -440,10 +440,10 @@ fn gate_command(
     );
     writeln!(out, "{summary}")?;
     if std::env::var_os("GITHUB_ACTIONS").is_some_and(|v| !v.is_empty()) {
-        writeln!(
-            out,
+        let notice = format!(
             "::notice title=ijson-jcs (report-only)::{summary}. Fix with: ijson-jcs fix <file>"
-        )?;
+        );
+        writeln!(out, "{notice}")?;
     }
     Ok(exit_code(enforce, &tally))
 }

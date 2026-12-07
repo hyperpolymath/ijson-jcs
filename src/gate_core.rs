@@ -148,24 +148,6 @@ fn ends_with(bytes: &[u8], suffix: &[u8]) -> bool {
     true
 }
 
-/// Whether `bytes` starts with `prefix`.
-#[cfg_attr(creusot, check(terminates))]
-fn starts_with(bytes: &[u8], prefix: &[u8]) -> bool {
-    if bytes.len() < prefix.len() {
-        return false;
-    }
-    let mut i = 0;
-    #[cfg_attr(creusot, variant(prefix@.len() - i@))]
-    #[cfg_attr(creusot, invariant(i@ <= prefix@.len()))]
-    while i < prefix.len() {
-        if bytes[i] != prefix[i] {
-            return false;
-        }
-        i += 1;
-    }
-    true
-}
-
 /// The kind of a file name: `*.jsonl` is JSON Lines, any other `*.json` is a
 /// JSON document, anything else is not scanned. A bare `.json` is a document.
 #[cfg_attr(creusot, check(terminates))]
@@ -206,7 +188,7 @@ pub fn is_jsonc_carve_out(path: &[u8]) -> bool {
     // directory marker must leave room for the `.json` that ends the path.
     let mut at = 0;
     while at + VSCODE.len() + JSON.len() <= path.len() {
-        if starts_with(&path[at..], VSCODE) && (at == 0 || path[at - 1] == b'/') {
+        if path[at..].starts_with(VSCODE) && (at == 0 || path[at - 1] == b'/') {
             return true;
         }
         at += 1;

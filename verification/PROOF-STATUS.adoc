@@ -553,7 +553,7 @@ tag exactly as `OPEN` does.
 `scripts/check-ijson-jcs.sh`; the contract it implements is JSON-POLICY
 section 3 there, and this file does not redefine it. *No verifier has been
 run.* `src/gate_core.rs` is dependency-free and included by path in
-`verification/creusot`; its 10 contracts parse as Pearlite
+`verification/creusot`; its 8 contracts parse as Pearlite
 (`verification/creusot/tests/contracts_parse.rs`) and are otherwise
 unchecked. No Verus model exists for it.
 

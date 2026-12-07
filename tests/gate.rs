@@ -363,3 +363,70 @@ fn github_actions_prints_the_notice_line() {
     let text = String::from_utf8_lossy(&out.stdout);
     assert!(text.contains("::notice title=ijson-jcs (report-only)::ijson-jcs: 1 file(s) checked"));
 }
+
+#[test]
+fn a_gate_with_no_path_scans_the_current_directory() {
+    let d = fresh("gate-nopath");
+    put(&d, "a.json", b"{\"b\":1,\"a\":2}\n");
+    let out = Command::new(env!("CARGO_BIN_EXE_ijson-jcs"))
+        .current_dir(d.join("t"))
+        .arg("gate")
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(0));
+    assert!(String::from_utf8_lossy(&out.stdout).contains("NOT CANONICAL a.json"));
+}
+
+// The name rules and the verdict rules through the public API, so the counted
+// coverage run exercises every line of src/gate_core.rs.
+#[test]
+fn the_public_rules_match_the_policy() {
+    use ijson_jcs::{Kind, Tally, Verdict, exit_code, is_jsonc_carve_out, is_pruned_name, kind_of};
+    let all = [Verdict::Canonical, Verdict::NotCanonical, Verdict::Invalid];
+    for a in all {
+        for b in all {
+            let w = a.worse(b);
+            assert!(w.rank() >= a.rank() && w.rank() >= b.rank());
+            assert!(w == a || w == b);
+            assert_eq!(w, b.worse(a));
+        }
+    }
+    let mut tally = Tally::default();
+    assert_eq!(exit_code(true, &tally), 0);
+    tally.add(Verdict::Canonical);
+    tally.add(Verdict::NotCanonical);
+    tally.add(Verdict::Invalid);
+    tally.skip();
+    assert_eq!(
+        (
+            tally.total,
+            tally.canonical,
+            tally.noncanonical,
+            tally.invalid,
+            tally.skipped
+        ),
+        (3, 1, 1, 1, 1)
+    );
+    assert_eq!((exit_code(true, &tally), exit_code(false, &tally)), (1, 0));
+    for name in [
+        "devcontainer.json",
+        "a/devcontainer.json",
+        ".vscode/s.json",
+        "a/.vscode/x/y.json",
+    ] {
+        assert!(is_jsonc_carve_out(name.as_bytes()), "{name}");
+    }
+    for name in [
+        "xdevcontainer.json",
+        "a.jsonl",
+        ".vscode/s.txt",
+        "vscode/s.json",
+        ".vscode/",
+    ] {
+        assert!(!is_jsonc_carve_out(name.as_bytes()), "{name}");
+    }
+    assert_eq!(kind_of(b"a.json"), Some(Kind::Json));
+    assert_eq!(kind_of(b"a.jsonl"), Some(Kind::JsonLines));
+    assert_eq!(kind_of(b"a.txt"), None);
+    assert!(is_pruned_name(b".git") && !is_pruned_name(b".github"));
+}

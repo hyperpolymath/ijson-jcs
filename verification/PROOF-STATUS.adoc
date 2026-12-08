@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: CC-BY-SA-4.0
 = ijson-jcs proof scopes
-:revdate: 2026-12-07
+:revdate: 2026-12-08
 
 First-party Rust uses Creusot for implementation verification, Pearlite for
 contracts and ghost specifications, and complementary Verus models. Pearlite
@@ -13,9 +13,11 @@ Engineering proofs are not graded on the Proof Witness ladder (policy §8.1).
 
 Owner ruling of 2026-12-01: the target is beta with real proofs, and provers
 run from the estate's digest-pinned `hyperpolymath/prover-images`, not from
-toolchains installed in a session. That repository has Agda and Lean images
-only (re-read on 2026-12-07 at commit `c11f766`), so no Creusot or Verus
-obligation has been run. The beta gate is in `docs/RELEASING.adoc`; the gate script is
+toolchains installed in a session. That repository gained a `rust-provers` Containerfile (Creusot 0.15.0, Verus
+0.2026.11.29.f823b28) on 2026-12-07 (re-read on 2026-12-08 at commit
+`4a16287`), but no image is published by digest, and this repository's
+harness now pins creusot-std 0.16.0, so no Creusot or Verus obligation has
+been run. See "Re-read against `main` on 2026-12-08" at the end. The beta gate is in `docs/RELEASING.adoc`; the gate script is
 `scripts/proofs/gate.sh`.
 
 [cols="2,4,4",options="header"]
@@ -773,5 +775,32 @@ model (pull request 60) and the `fix` guards were dropped (pull request 62).
   `scripts/proven-coverage.sh` (850 lines, 824 covered, 26 excluded, exit 0).
 * Census unchanged: 27 obligations, `PROVEN` 0, `TESTED` 19, `OPEN` 8; 8
   `ASSUMED` boundaries. No verifier has been run.
+
+== Re-read against `main` on 2026-12-08
+
+Read against commit `afa4273`. Handover note:
+`docs/handover/2026-12-08-proof-lead.adoc`.
+
+* Census, as the gate section above states it: J 9, R 7, F 6, G 5, C 5: 32
+  obligations. `PROVEN` 0, `PROVEN-WITH-AXIOMS` 0, `TESTED` 24, `OPEN` 8; 8
+  `ASSUMED` boundaries. No Creusot, Verus, Why3, Kani, Z3 or CVC5 has been
+  run on this repository. The 27 in the 2026-12-07 section predates the gate
+  section (G).
+* Version drift, unresolved: dependency updates moved the harness to
+  creusot-std 0.16.0 and pearlite-syn 0.16.0 (pull requests 76 and 78).
+  Dated receipts in this file that say 0.15.0 are historical. The estate's
+  `rust-provers` Containerfile installs Creusot 0.15.0. The contracts have
+  been type-checked against neither version. Before the first run, either the
+  harness goes back to 0.15.0 or the image moves to 0.16.0; that is an owner
+  decision, and creusot-std should then be held from automatic updates.
+* `hyperpolymath/prover-images` at `4a16287`: its own notes say the
+  `rust-provers` image was built and its four controls behaved in a sandbox
+  with a modified Containerfile, and that it is not published to a registry.
+  Not re-run here. Without a `NAME:…` reference `scripts/proofs/gate.sh`
+  refuses to run, as designed.
+* Executed on `afa4273` on 2026-12-08: `cargo test --manifest-path
+  verification/creusot/Cargo.toml` (2 passed; pearlite-syn 0.16.0 parses the
+  37, 7, 13, 8 and 8 contract terms). Syntax only. Nothing else was re-run
+  for this section.
 
 Canonical policy: metadatastician/standards `3-practice/PROOF-POLICY.adoc`.

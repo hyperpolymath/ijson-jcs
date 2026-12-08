@@ -18,7 +18,7 @@ proof and not a type check.
 
 == Licence note
 
-`creusot-std` (0.15.0) is licensed LGPL-2.1-or-later. It is a dependency of
+`creusot-std` (0.16.0 since pull request 76; 0.15.0 when ruled on) is licensed LGPL-2.1-or-later. It is a dependency of
 this harness only and is not linked into the `ijson-jcs` library or binary.
 Owner ruling of 2026-12-02: acceptable on that basis. `pearlite-syn` is MIT
 OR Apache-2.0. No licence file in this repository was changed for either.

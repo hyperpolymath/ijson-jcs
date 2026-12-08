@@ -24,8 +24,10 @@ a CLI that enforces the estate file profile.
 == Known issue
 
 The standards JSON policy rules that an integer beyond ±(2^53−1) is INVALID to
-the estate gate and that `fix` refuses it. This preview rounds it instead
-(`gate` reports NOT CANONICAL; `gate --enforce` still fails). Tracked in #83.
+the estate gate and that `fix` refuses it. This preview does not: an integer
+that binary64 holds exactly (2^53, 10^20) is CANONICAL and passes
+`gate --enforce`; one it does not (2^53+1) is NOT CANONICAL, and `fix` rounds
+it. Tracked in #83.
 
 == Assurance
 

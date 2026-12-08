@@ -19,9 +19,10 @@ this tag once it exists.
 
 * An integer beyond ±(2^53−1) is rounded (see Breaking). The standards JSON
   policy rules that the estate gate classes it INVALID and that `fix` refuses
-  it (owner ruling 2026-12-08). Until #83 lands, `gate` reports it as NOT
-  CANONICAL and `fix` installs the rounded value. `gate --enforce` fails it
-  either way.
+  it (owner ruling 2026-12-08). Until #83 lands, `gate` decides by whether
+  binary64 holds the integer exactly. One it holds exactly (2^53, 2^53+2,
+  10^20) is CANONICAL and passes `gate --enforce`. One it does not (2^53+1) is
+  NOT CANONICAL, and `fix` installs the rounded value.
 
 === Breaking
 

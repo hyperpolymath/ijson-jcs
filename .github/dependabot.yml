@@ -19,6 +19,12 @@ updates:
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 5
+    # The contracts_parse test hands syn tokens to pearlite-syn, so syn must
+    # be the major pearlite-syn builds on (2 for pearlite-syn 0.16). Move
+    # both together, by hand, when pearlite-syn moves (#77 broke this).
+    ignore:
+      - dependency-name: "syn"
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: "github-actions"
     directory: "/"

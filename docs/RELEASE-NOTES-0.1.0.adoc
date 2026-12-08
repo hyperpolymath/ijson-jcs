@@ -18,6 +18,14 @@ a CLI that enforces the estate file profile.
   RDF dataset canonicalisation is not provided.
 * Parse nesting limit is 127 levels (serde_json); constructed values may be 128.
 * kyq differential vectors and `CONTRACT.adoc` pin the CLI contract.
+* `ijson-jcs gate [--enforce] [PATH...]` runs the estate JSON gate in one
+  process; metadatastician/standards uses it.
+
+== Known issue
+
+The standards JSON policy rules that an integer beyond ±(2^53−1) is INVALID to
+the estate gate and that `fix` refuses it. This preview rounds it instead
+(`gate` reports NOT CANONICAL; `gate --enforce` still fails). Tracked in #83.
 
 == Assurance
 

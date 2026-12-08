@@ -5,15 +5,23 @@
 
 Nothing yet.
 
-== 0.1.0-preview.1 (2026-12-07)
+== 0.1.0-preview.1 (2026-12-08)
 
 The first preview: the signed tag `v0.1.0-preview.1` and a GitHub
 pre-release, as `docs/RELEASING.adoc` defines them. Release notes:
 `docs/RELEASE-NOTES-0.1.0.adoc`. The proof obligations are still `OPEN`.
 
-metadatastician/standards plans to pin this preview once it is tagged. Its
-JSON gate calls `check-jsonl` since metadatastician/standards#1777, and the
-commit it pins today predates that command.
+metadatastician/standards runs `ijson-jcs gate` for its JSON gate
+(metadatastician/standards#1787, pinned at `d8325c4c`) and moves the pin to
+this tag once it exists.
+
+=== Known issue
+
+* An integer beyond ±(2^53−1) is rounded (see Breaking). The standards JSON
+  policy rules that the estate gate classes it INVALID and that `fix` refuses
+  it (owner ruling 2026-12-08). Until #83 lands, `gate` reports it as NOT
+  CANONICAL and `fix` installs the rounded value. `gate --enforce` fails it
+  either way.
 
 === Breaking
 
@@ -35,6 +43,10 @@ commit it pins today predates that command.
   NDJSON record framing, and JSON-LD document byte canonicalisation (not RDF
   dataset canonicalisation).
 * CLI commands `check`, `fix`, `canon`, `check-jsonl`, `fix-jsonl`, `jsonld`.
+* CLI command `gate [--enforce] [PATH...]`: the estate I-JSON/JCS gate (JSON-POLICY
+  §3 in metadatastician/standards) in one process, so a repository needs only
+  the binary and not a copy of the standards script (#81). Fails closed: a
+  missing path, an unlistable directory or a panic exits 2.
 * Standards-revision pins, update proposal scripts, kyq differential vectors,
   counted coverage gate and the proof ledger (`verification/PROOF-STATUS.adoc`).
 

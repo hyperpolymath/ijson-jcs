@@ -30,6 +30,7 @@ USAGE:
     ijson-jcs canon            Canonicalise stdin to stdout
     ijson-jcs check-jsonl FILE...  Report whether each JSON Lines FILE is canonical
     ijson-jcs fix-jsonl FILE...    Rewrite each JSON Lines FILE, one record per line
+    ijson-jcs gate [--enforce] [PATH...]  Scan PATH (default .) for non-canonical JSON/JSON Lines
     ijson-jcs jsonld           Canonicalise a JSON-LD document on stdin
     ijson-jcs --help           Show this help
     ijson-jcs --version        Show the version
@@ -63,6 +64,13 @@ EXIT STATUS:
     0  all inputs valid and canonical (check), or all fixed (fix, canon, jsonld)
     1  check: some input valid but not canonical (and none invalid)
     2  invalid/unreadable input, resource limit, write failure, or usage error
+
+gate has its own statuses: 0 report-only (whatever it finds) or no findings;
+1 --enforce with at least one non-canonical or invalid file; 2 it could not
+look (missing path, unlistable directory, usage or output failure, internal
+failure). A missing path or unlistable directory prints no report; an output
+failure can come after part of one. Control bytes and backslashes in a reported
+path are shown as \\xNN.
 ";
 
 /// Write one diagnostic line to stderr without panicking.
@@ -292,6 +300,172 @@ fn records_command(
     Ok(code)
 }
 
+/// The path as bytes, so a name that is not UTF-8 is scanned and printed intact.
+fn path_bytes(path: &std::ffi::OsStr) -> Vec<u8> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        path.as_bytes().to_vec()
+    }
+    #[cfg(not(unix))]
+    {
+        // JSON-POLICY 3a shows paths with `/`; the carve-out rule matches on it.
+        path.to_string_lossy().replace('\\', "/").into_bytes()
+    }
+}
+
+/// The path rebuilt from bytes produced by [`path_bytes`].
+fn path_from_bytes(bytes: &[u8]) -> PathBuf {
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        PathBuf::from(std::ffi::OsStr::from_bytes(bytes))
+    }
+    #[cfg(not(unix))]
+    {
+        PathBuf::from(String::from_utf8_lossy(bytes).into_owned())
+    }
+}
+
+/// Collect the scannable files under `path` without following symlinks.
+///
+/// Any directory or entry that cannot be read is an error, never a silently
+/// shorter list: a gate that cannot look must not report a pass.
+fn gate_walk(path: &Path, found: &mut Vec<(Vec<u8>, ijson_jcs::Kind)>) -> Result<(), String> {
+    let name = path.file_name().map(path_bytes);
+    if name.as_deref().is_some_and(ijson_jcs::is_pruned_name) {
+        return Ok(());
+    }
+    let metadata = fs::symlink_metadata(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    if metadata.is_dir() {
+        let entries = fs::read_dir(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        for entry in entries {
+            let entry = entry.map_err(|e| format!("{}: {e}", path.display()))?;
+            gate_walk(&entry.path(), found)?;
+        }
+    } else if metadata.is_file() {
+        let kind = name.as_deref().and_then(ijson_jcs::kind_of);
+        found.extend(kind.map(|kind| (path_bytes(path.as_os_str()), kind)));
+    }
+    Ok(())
+}
+
+/// Classify one scanned file. Every failure to read or to classify is
+/// `Invalid`, and so is a panic in the checker: nothing here can pass a file
+/// it did not verify.
+fn gate_classify(path: &Path, kind: ijson_jcs::Kind, limit: u64) -> ijson_jcs::Verdict {
+    use ijson_jcs::Verdict;
+    let checked = std::panic::catch_unwind(|| {
+        let Ok(bytes) = read_file(path, limit) else {
+            return Verdict::Invalid;
+        };
+        let conformance = match kind {
+            ijson_jcs::Kind::Json => classify(&bytes, CanonicalProfile::EstateFile).ok(),
+            ijson_jcs::Kind::JsonLines => classify_records(&bytes).ok(),
+        };
+        match conformance {
+            Some(c) if c.is_canonical() => Verdict::Canonical,
+            Some(_) => Verdict::NotCanonical,
+            None => Verdict::Invalid,
+        }
+    });
+    checked.unwrap_or(Verdict::Invalid)
+}
+
+/// The path as shown in a report: every byte below 0x20, 0x7F and the
+/// backslash becomes `\xNN` (upper-case hex). A file name can hold a line feed,
+/// so printing it raw could start a line with `::` and forge a workflow
+/// command in a CI log. The escape is unambiguous (a literal backslash is
+/// itself escaped) and a path made of ordinary bytes is unchanged.
+fn display_escaped(raw: &[u8]) -> Vec<u8> {
+    let mut shown = Vec::with_capacity(raw.len());
+    for &byte in raw {
+        if byte < 0x20 || byte == 0x7F || byte == b'\\' {
+            shown.extend_from_slice(format!("\\x{byte:02X}").as_bytes());
+        } else {
+            shown.push(byte);
+        }
+    }
+    shown
+}
+
+/// `ijson-jcs gate [--enforce] [PATH...]`: JSON-POLICY section 3.
+///
+/// Report-only by default (exit 0 whatever it finds); `--enforce` exits 1 on
+/// any finding. Exit 2 means it could not look: a missing path, an unreadable
+/// directory, or a panic. Nothing is printed before the walk has succeeded,
+/// so a failed walk never leaves a partial report that reads like a pass.
+fn gate_command(
+    paths: &[PathBuf],
+    enforce: bool,
+    limit: u64,
+    out: &mut impl Write,
+) -> io::Result<u8> {
+    use ijson_jcs::{Tally, Verdict, exit_code, is_jsonc_carve_out};
+    let default = [PathBuf::from(".")];
+    let paths = if paths.is_empty() {
+        &default[..]
+    } else {
+        paths
+    };
+    // Every way of failing to look shares one exit: a missing path and an
+    // unreadable directory both end here, with no report printed.
+    let mut found = Vec::new();
+    let looked = (|| -> Result<(), String> {
+        for path in paths {
+            if fs::metadata(path).is_err() {
+                return Err(format!("{}: scan path does not exist", path.display()));
+            }
+        }
+        for path in paths {
+            gate_walk(path, &mut found)
+                .map_err(|reason| format!("ijson-jcs: cannot scan: {reason}"))?;
+        }
+        Ok(())
+    })();
+    if let Err(message) = looked {
+        diagnostic(format_args!("{message}"));
+        return Ok(EXIT_INVALID);
+    }
+    found.sort_by(|a, b| a.0.cmp(&b.0));
+    let mut tally = Tally::default();
+    for (raw, kind) in &found {
+        let shown = raw.strip_prefix(b"./").unwrap_or(raw);
+        if is_jsonc_carve_out(shown) {
+            tally.skip();
+            continue;
+        }
+        let path = path_from_bytes(raw);
+        let verdict = gate_classify(&path, *kind, limit);
+        tally.add(verdict);
+        match verdict {
+            Verdict::Canonical => {}
+            Verdict::NotCanonical => {
+                out.write_all(b"NOT CANONICAL ")?;
+                out.write_all(&display_escaped(shown))?;
+                out.write_all(b"\n")?;
+            }
+            Verdict::Invalid => {
+                out.write_all(b"INVALID ")?;
+                out.write_all(&display_escaped(shown))?;
+                out.write_all(b"\n")?;
+            }
+        }
+    }
+    let summary = format!(
+        "ijson-jcs: {} file(s) checked, {} canonical, {} not canonical, {} invalid; {} JSONC carve-out(s) skipped",
+        tally.total, tally.canonical, tally.noncanonical, tally.invalid, tally.skipped
+    );
+    writeln!(out, "{summary}")?;
+    if std::env::var_os("GITHUB_ACTIONS").is_some_and(|v| !v.is_empty()) {
+        let notice = format!(
+            "::notice title=ijson-jcs (report-only)::{summary}. Fix with: ijson-jcs fix <file>"
+        );
+        writeln!(out, "{notice}")?;
+    }
+    Ok(exit_code(enforce, &tally))
+}
+
 /// Canonicalise all of stdin to stdout: `canon` (JCS bytes) and `jsonld`.
 fn stdin_command(
     limit: u64,
@@ -328,6 +502,7 @@ fn run(args: &[OsString], out: &mut impl Write) -> io::Result<u8> {
     let mut limit = DEFAULT_MAX_BYTES;
     let mut profile = CanonicalProfile::default();
     let mut profile_given = false;
+    let mut enforce = false;
     let mut args = args.iter();
     while let Some(arg) = args.next() {
         if options && arg == "--" {
@@ -351,6 +526,8 @@ fn run(args: &[OsString], out: &mut impl Write) -> io::Result<u8> {
                     ));
                 }
             }
+        } else if options && arg == "--enforce" {
+            enforce = true;
         } else if options && arg == "--profile" {
             match args
                 .next()
@@ -381,6 +558,9 @@ fn run(args: &[OsString], out: &mut impl Write) -> io::Result<u8> {
     };
     let files: Vec<PathBuf> = files.iter().map(|path| PathBuf::from(*path)).collect();
     let command_name = command.to_str();
+    if enforce && command_name != Some("gate") {
+        return Ok(usage_error("--enforce applies to 'gate' only"));
+    }
     if profile_given && command_name != Some("check") {
         return Ok(usage_error("--profile applies to 'check' only"));
     }
@@ -396,6 +576,16 @@ fn run(args: &[OsString], out: &mut impl Write) -> io::Result<u8> {
         }
         Some("check-jsonl" | "fix-jsonl") => {
             records_command(&files, command_name == Some("fix-jsonl"), limit, out)
+        }
+        Some("gate") => {
+            // A panic anywhere in the gate is "could not look": exit 2, never a pass.
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                gate_command(&files, enforce, limit, out)
+            }))
+            .unwrap_or_else(|_| {
+                diagnostic(format_args!("ijson-jcs: gate failed internally"));
+                Ok(EXIT_INVALID)
+            })
         }
         Some("canon") if !files.is_empty() => {
             Ok(usage_error("'canon' reads stdin and takes no FILE"))

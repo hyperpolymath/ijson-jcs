@@ -3,14 +3,15 @@
 # Code is MPL-2.0; prose is CC-BY-SA-4.0.
 #
 # Whole-crate counted-coverage gate. Runs only the counted suites (seeded
-# properties and sha256-pinned vectors) under cargo-llvm-cov, then fails
+# properties, sha256-pinned vectors and the deterministic gate suite) under
+# cargo-llvm-cov, then fails
 # unless every instrumented line is covered or listed, with a current source
 # hash, in .proven/coverage-exclusions.tsv. Lines only: stable Rust gives no
 # branch data.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-counted=(--test properties --test proven_properties --test proven_vectors --test proven_mutation_kills --test proven_binary64)
+counted=(--test properties --test proven_properties --test proven_vectors --test proven_mutation_kills --test proven_binary64 --test gate)
 exclusions=${PROVEN_EXCLUSIONS:-.proven/coverage-exclusions.tsv}
 lcov=${PROVEN_LCOV:-target/proven-coverage.lcov}
 

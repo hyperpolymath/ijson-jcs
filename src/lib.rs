@@ -68,6 +68,7 @@
 
 mod error;
 mod framing_core;
+mod gate_core;
 mod ijson;
 mod ijson_core;
 mod jcs;
@@ -125,6 +126,8 @@ pub use profile::{
 pub use records::{
     FramingError, Records, canonicalize_records, classify_records, record_count, records,
 };
+
+pub use gate_core::{Kind, Tally, Verdict, exit_code, is_jsonc_carve_out, is_pruned_name, kind_of};
 
 pub use serde_json::Value;
 

@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: CC-BY-SA-4.0
 = ijson-jcs proof scopes
-:revdate: 2026-12-08
+:revdate: 2026-12-12
 
 First-party Rust uses Creusot for implementation verification, Pearlite for
 contracts and ghost specifications, and complementary Verus models. Pearlite
 is Creusot's specification language, not a third verifier, and a Verus model
-is not a second independent witness (policy §1.2). No proof receipt for this
-repository is claimed by this ledger: no Creusot, Verus or Kani run exists.
+is not a second independent witness (policy §1.2). No release-gate proof receipt is
+claimed. See the 2026-12-12 R-3 note for separate local Creusot evidence.
 Rows are `OPEN`, `TESTED` or `ASSUMED`; none is `PROVEN`. Tests, compilation,
 the contract syntax check and imported kyq proofs do not discharge these goals.
 Engineering proofs are not graded on the Proof Witness ladder (policy §8.1).
@@ -16,8 +16,8 @@ run from the estate's digest-pinned `hyperpolymath/prover-images`, not from
 toolchains installed in a session. That repository gained a `rust-provers` Containerfile (Creusot 0.15.0, Verus
 0.2026.11.29.f823b28) on 2026-12-07 (re-read on 2026-12-08 at commit
 `4a16287`), but no image is published by digest, and this repository's
-harness now pins creusot-std 0.16.0, so no Creusot or Verus obligation has
-been run. See "Re-read against `main` on 2026-12-08" at the end. The beta gate is in `docs/RELEASING.adoc`; the gate script is
+harness now pins creusot-std 0.16.0, so this comparison supplied
+no gate receipt. See "Re-read against `main` on 2026-12-08" at the end. The beta gate is in `docs/RELEASING.adoc`; the gate script is
 `scripts/proofs/gate.sh`.
 
 [cols="2,4,4",options="header"]
@@ -362,8 +362,8 @@ Census for this section: 9 obligations. `PROVEN` 0, `PROVEN-WITH-AXIOMS` 0,
 
 == `src/strict.rs`, `src/ijson.rs` and `src/ijson_core.rs`: the reader
 
-Same state as the section above: *no verifier has been run*, every proof row
-is `OPEN`, no grade is claimed. This section refines the plan table for
+The status column records release evidence. The private R-3 run below
+leaves the census unchanged. This section refines the plan table for
 `parse_jcs` earlier in this file; where the two differ, this one is current.
 
 What exists:
@@ -395,7 +395,7 @@ cannot panic
 `noncharacter_listed`, lemma `noncharacter_matches_the_list`
 |`noncharacter`, `noncharacter_listed`, proof `noncharacter_matches_the_list`
 |`TESTED`
-|Proof not run. `noncharacters_are_the_66_listed_ones` is exhaustive over
+|Full obligation pending. `noncharacters_are_the_66_listed_ones` is exhaustive over
 0..=0x20FFFF, which contains every code point, plus four larger values; 3
 planted mutants fail it.
 
@@ -406,7 +406,7 @@ integer token exact when, and only when, they say so
 own copy of the comparison)
 |`safe_integer`, proof `safe_integer_is_below_two_to_the_53`
 |`TESTED`
-|Proof not run. Boundary test `safe_integer_boundaries` (11 values, not
+|Reader link pending. Boundary test `safe_integer_boundaries` (11 values, not
 exhaustive); 2 planted mutants fail it.
 
 |R-3 Termination of `validate_value` with variant on the value, and the
@@ -414,7 +414,8 @@ bound: a container at depth `MAX_DEPTH` (128) is refused
 |Variant and contract on `ijson::validate_value`; needs the `Value` model (A-1)
 |`accepts` with `decreases tree`; the exact-bound lemma is not written
 |`TESTED`
-|Proof not written on the production function. Tests:
+|Conditional overlay evidence below. Production equivalence and the exact
+refusal lemma remain open. Tests include
 `constructed_values_are_depth_bounded_before_serialization`,
 `binary64_reader_array_nesting_boundary`.
 
@@ -802,5 +803,34 @@ Read against commit `afa4273`. Handover note:
   verification/creusot/Cargo.toml` (2 passed; pearlite-syn 0.16.0 parses the
   37, 7, 13, 8 and 8 contract terms). Syntax only. Nothing else was re-run
   for this section.
+
+== R-3 local termination evidence, 2026-12-12
+
+At `b1a6c6ee0b93799d96d5b9d13620542b2511b886`, a private overlay of
+`validate_i_json` and its callees passed 153/153 exported conditions with
+Creusot 0.14.0, Why3 1.8.2+git and Z3 5.1.0. The earlier 107/107 iterator
+and 121/121 map extractions overlap this scope. Do not add their counts.
+The final archive `ijson-validator-termination-b1a6c6e.zip` has SHA-256
+`1ee780229e040fd699a8fc4726a47fd72315e01e9e6cb0ea3dcd7222f2a946a3`.
+
+The recursive variant is `MAX_DEPTH - depth`. Loops decrease remaining
+object entries, array elements or UTF-8 bytes. Creusot rejected two missing
+variants. Four stalls each left one decrease unresolved (three unknowns,
+one timeout). Bounded native checks witnessed the stalls. The overlay
+matched the unmodified validator on 40 cases including depths 128 and 129.
+
+A separate projection of Rust core's `next_code_point` passed 21/21
+conditions for byte progress on yield and initial emptiness on exhaustion.
+Two faulty versions timed out on one goal each. Native checks confirmed
+both faults. Equivalence to `Enumerate<Chars>` remains unproved.
+
+The run assumes Rust 1.99.1 / nightly-2026-08-03 iterator construction,
+slice step termination, character byte progress, cursor safety and return,
+and primitive and string operations. It also assumes serde_json 1.0.157
+map access, numeric conversion and formatting return. The extracted
+BTreeMap count transition was checked. IndexMap and parsing are outside
+scope. The overlay does not establish equivalence to shipped code or the
+exact bound. R-3 stays `TESTED` pending those proofs and a digest-pinned
+gate receipt for the production harness (creusot-std 0.16.0).
 
 Canonical policy: metadatastician/standards `3-practice/PROOF-POLICY.adoc`.

@@ -1,0 +1,174 @@
+// SPDX-License-Identifier: MPL-2.0
+// SPDX-FileCopyrightText: 2026 Hyperpolymath Estate
+= ADR 0002: Replace serde_json with a first-party byte parser and `Value`
+:toc: macro
+:toclevels: 2
+
+[horizontal]
+Status:: Proposed (Phase 0 of 3, design only; no code changed)
+Date:: 2026-12-08 (rulings), written 2026-12-16
+Base:: `main` at `afa4273` (the brief named `d8325c4`, which is an ancestor; the two later commits are docs only)
+Supersedes on merge of Phase 3:: the `pub use serde_json::Value` re-export in `src/lib.rs`
+
+toc::[]
+
+== Context
+
+The owner decided on 2026-12-08 to replace serde_json with the crate's own
+byte parser and public `Value` type. It is not urgent: RUSTSEC-2026-0649 and
+RUSTSEC-2026-0650 are fixed on `main` (serde_json 1.0.157, #72). The goals are
+a smaller trust base (trust boundary A-1 in `verification/PROOF-STATUS.adoc`
+goes away) and an API the crate owns.
+
+== Inventory (checked on `afa4273`, 2026-12-08)
+
+* serde_json is a direct dependency with feature `float_roundtrip`. `serde = "1"`
+  is also direct. `fuzz/Cargo.toml` has no direct serde_json, but its
+  transitive tree was not checked.
+* 28 files mention it (`grep -rln serde_json`, without `target/`). Library:
+  `src/lib.rs` (`pub use serde_json::Value`, Loose `from_str`,
+  `to_json_string`, `to_json_pretty_string`), `src/strict.rs` (the Visitor
+  and the `arbitrary_precision` probe), `src/error.rs`
+  (`IJsonError::ParseError { source: serde_json::Error }`), `src/ijson.rs`,
+  `src/jcs.rs`, `src/profile.rs`, `src/jsonld.rs`, `src/jcs_core.rs` (a test
+  oracle only). Also 17 test files plus `tests/support/mod.rs`,
+  `benches/jcs.rs`, `examples/number_corpus.rs`, `.cargo/mutants.toml` and
+  both `verification/verus/*.rs`. `src/bin/ijson-jcs.rs` has no direct use.
+* API surface in use (counted with grep): `json!` 48, `Value::*` variants
+  about 70, `serde_json::from_str` 10, `Number::from_f64` 10, `Map` 4,
+  `as_i64`/`as_u64`/`as_f64` 11.
+* Downstream: GitHub code search finds `ijson_jcs`/`ijson-jcs` used in about
+  nine estate repositories (`metadatastician/kyq`, `/groove`, `/standards`,
+  `/burble`, `hyperpolymath/panic-attack`, `/echidna`, `/echidnabot`,
+  `/bofj-kitt`, `/proof-burrower`). How each one uses `Value` was *not*
+  checked. This is an estate-wide item (see below).
+* Baseline: `cargo test --locked --all-features` passed on `afa4273` with
+  rustc 1.99.1.
+
+== Measured serde_json behaviour (the Phase 2 reference)
+
+These come from a probe program in the session scratchpad, run against
+serde_json 1.0.157 (`float_roundtrip`) and `ijson-jcs` `afa4273`. The probe
+was not committed. Phase 2 re-runs every row as a committed test.
+
+[cols="2,3,3",options="header"]
+|===
+|Input |serde_json (Loose) |Strict / Canonical today
+|127 nested arrays or objects |accepted |accepted
+|128 nested |rejected (recursion limit) |rejected
+|UTF-8 BOM before `{}` |rejected |rejected
+|`01`, `+1`, `.5`, `1.`, `1e`, `-` |rejected |rejected
+|`-0`, `-0.0` |`-0.0` |accepted, emitted as `0`
+|`1e400`, `1.7976931348623159e308`, `1e99999999999999999999` |rejected (out of range) |rejected
+|`1e-400`, `2.4e-324`, `0e-9999999999999999999` |`0.0` |accepted, `0`
+|`-1e-400` |`-0.0` |accepted, `0`
+|`2.5e-324`, `4.9e-324` |`5e-324` |`5e-324`
+|`123456789012345678901234567890` |rounded binary64 |`1.2345678901234568e+29`
+|`9007199254740993.0` |`9007199254740992.0` |`9007199254740992`
+|65-digit mantissa near 0.1 |`0.1` |`0.1`
+|raw U+0009 in a string |rejected |rejected
+|raw U+007F |accepted |accepted
+|invalid UTF-8, overlong, CESU surrogate bytes |rejected |rejected (`EncodingError` before parse)
+|escaped surrogate pair |accepted |accepted
+|escaped lone surrogates |rejected |rejected (the probe's error texts for these rows looked wrong; recheck in Phase 2)
+|escaped U+FFFF |accepted |rejected (noncharacter, by validation)
+|VT, FF, NBSP as whitespace |rejected |rejected
+|trailing whitespace / trailing text |accepted / rejected |same
+|empty / whitespace only |rejected |rejected
+|duplicate key, nested or written with escapes |last one wins |rejected
+|===
+
+== Decisions (owner, by selector, 2026-12-08)
+
+D-1 Number:: `ijson_jcs::Number` holds one *finite binary64* value. NaN,
+infinities and unsafe integers cannot be represented, so
+`NonFiniteNumber` and `UnsafeInteger` can no longer occur for a built value.
+Integral values within ±(2^53−1) keep the integer fast path in the writer
+(J-9). Breaking change: Loose no longer keeps integers beyond 2^53 exactly,
+and `-0` is kept as `-0.0` in the value and written as `0` by JCS (as today).
+
+D-2 Map:: members are kept *sorted by UTF-16 code-unit order*
+(`jcs_core::cmp_utf16`) in a sorted vector. Lookup is a binary search, and a
+duplicate is found at insertion. The JCS writer becomes linear, and the
+`strictly_increasing` check (J-6) stays as a certificate. Breaking change:
+`to_json_string` prints keys in UTF-16 order instead of serde_json's byte order.
+The two orders differ only for keys that contain supplementary-plane characters
+next to U+E000..U+FFFF.
+
+D-3 json! and serde:: there will be a first-party `ijson_jcs::json!` macro, and
+an off-by-default `serde` feature with `Serialize`/`Deserialize` and
+`From<serde_json::Value>`/`TryFrom` for downstream migration. Normal builds
+depend on neither serde nor serde_json.
+
+D-4 Depth:: text and built values share `MAX_DEPTH = 128`. This is one level
+more than serde_json's 127, and it supersedes the 127-level text bound of the
+2026-11-27 ruling. Phase 2 records it as an accepted difference.
+
+D-5 Provers:: Creusot (with Why3 and Z3) and Verus may be installed in a session
+and run. Such a run is recorded as an *exploratory session run* with tool
+versions and the commit. Under the 2026-12-01 pinned-image ruling, rows stay
+`OPEN` until a pinned `hyperpolymath/prover-images` image reproduces the run.
+
+D-6 Errors:: `IJsonError::ParseError` will carry a first-party
+`ParseError { kind: ParseErrorKind, offset: usize }`, with line and column
+computed on demand. `ParseErrorKind` is a closed enum (for example `Eof`,
+`InvalidNumber`, `NumberOutOfRange`, `DuplicateKey { key }`,
+`DepthExceeded`, `InvalidUtf8`, `LoneSurrogate`, `InvalidEscape`,
+`ControlCharacter`, `TrailingInput`). The `From<serde_json::Error>` impl
+moves behind the `serde` feature.
+
+== Parser design (for Phase 1)
+
+* Recursive descent over `&[u8]`, with an explicit `depth` argument checked
+  against `MAX_DEPTH` before every container opens. No `unsafe`.
+* UTF-8 is validated inside strings as the bytes are read (RFC 3629: no
+  overlongs, no surrogate code points, nothing above U+10FFFF). An escaped
+  `\uD8xx` must be followed by `\uDCxx`; any other lone surrogate is
+  `LoneSurrogate`. Raw U+0000..U+001F is `ControlCharacter`.
+* Whitespace is only SP, HT, LF and CR (RFC 8259 §2). A BOM is rejected,
+  which matches serde_json and RFC 8259 §8.1 ("MUST NOT add").
+* Numbers: the RFC 8259 grammar is checked on the token text. The text is
+  then read as the nearest binary64 (round half to even). Overflow is
+  `NumberOutOfRange`, and underflow is zero (keeping its sign). The decimal
+  reader is `str::parse::<f64>` on the validated token. That becomes a new
+  trust boundary (std's decimal reader replaces serde_json's), recorded as
+  `ASSUMED`.
+* Objects: each key is inserted into the sorted map (D-2). Strict and
+  Canonical modes fail on a key already present, *before* the value is
+  parsed. Loose replaces the existing value, so the last one wins.
+* After the value, only whitespace may follow (`TrailingInput`).
+* `parse_json_bytes` stops pre-validating with `str::from_utf8`. The parser
+  validates as it reads, so `EncodingError` moves into `ParseErrorKind`.
+  This is a recorded API change.
+
+== Phases
+
+. Phase 0 (this ADR): the inventory, the decisions and the design. Draft PR.
+. Phase 1: `src/parse.rs` and `src/value.rs` behind a non-default
+  feature, with serde_json still the default path. serde_json stays a
+  dev-dependency as the reference.
+. Phase 2: a differential experiment against serde_json on the pinned
+  vectors, a 400-file random corpus and a large random corpus (deep nesting,
+  huge numbers, `-0`, `1e400`, surrogates, BOM, invalid UTF-8, duplicate keys
+  at depth). Run `benches/jcs.rs` too. Every difference gets an
+  RFC 8259/7493/8785 ruling. The only difference already accepted is D-4.
+  *There is no switch-over* until the report is clean or the owner has
+  accepted each remaining difference.
+. Phase 3: switch the public `Value` over, migrate the tests, remove serde
+  and serde_json from the normal dependencies, and update the CHANGELOG with
+  a deprecation and migration note (0.1.0 is pre-release, so the break is
+  allowed).
+. Proofs: Creusot/Pearlite contracts for parse totality, termination under
+  the depth bound, no panic and duplicate-key rejection. Rewrite
+  `verification/verus/reader_model.rs` for the parser. Add rows for both to
+  PROOF-STATUS marked `NOT RUN` until each has actually run (D-5).
+
+== Beyond this repository
+
+* About nine estate crates use `ijson-jcs` (see the inventory). Phase 3 breaks
+  any of them that pass `serde_json::Value` through `ijson_jcs::Value`. Each
+  needs a check, and the D-3 `serde` feature is their migration path.
+* `hyperpolymath/prover-images` needs Creusot and Verus images before any
+  session run can become pinned evidence (D-5).
+* `metadatastician/standards` runs `gate` at a pinned commit. Re-pin it after
+  Phase 3, because D-1 and D-4 change behaviour at the edges.

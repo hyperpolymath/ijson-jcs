@@ -1,0 +1,15 @@
+// SPDX-License-Identifier: MPL-2.0
+= Handover 2026-12-16: serde_json replacement, Phase 0
+
+State:: Phase 0 is done as a design (ADR 0002). Phases 1 to 3 and the proofs
+have not started. *No code has changed and no verifier has run.*
+Rulings:: six owner decisions, made by selector on 2026-12-08, are recorded
+as D-1 to D-6 in `docs/adr/0002-own-json-parser-and-value.adoc`.
+Evidence:: the serde_json behaviour table in the ADR comes from an uncommitted
+scratch probe against serde_json 1.0.157. Re-derive it as tests in Phase 2.
+Open follow-up:: the probe's error messages for escaped lone surrogates looked
+inconsistent. Recheck them before you treat those rows as the reference.
+Next step:: Phase 1. Write `src/parse.rs` and `src/value.rs` behind a feature,
+with serde_json as a dev-dependency reference.
+Paused:: on the hub's instruction of 2026-12-08 (low credit). Work resumes the
+following week.

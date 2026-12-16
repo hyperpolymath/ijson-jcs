@@ -1,0 +1,62 @@
+// SPDX-License-Identifier: CC-BY-SA-4.0
+// SPDX-FileCopyrightText: 2026 Hyperpolymath Estate
+= Handover: proof lead for the beta, 2026-12-08
+:revdate: 2026-12-08
+
+Work paused on the owner's instruction of 2026-12-08, to resume the following
+week. Read against `main` at `afa4273`. The ledger is
+`verification/PROOF-STATUS.adoc`; this note does not replace it.
+
+== Where the proofs stand
+
+Nothing is proved. Of 32 ledger obligations, 0 are `PROVEN`, 24 are `TESTED`
+and 8 are `OPEN`; 8 trusted boundaries are `ASSUMED`. No Creusot, Verus, Why3,
+Kani, Z3 or CVC5 has been run on this repository. The beta gate in
+`docs/RELEASING.adoc` needs every obligation `PROVEN` or `ASSUMED` at a named
+third-party boundary, so the beta is blocked.
+
+What is ready to run:
+
+* Pearlite contracts for Creusot on `src/jcs_core.rs`, `src/ijson_core.rs`,
+  `src/framing_core.rs` and `src/gate_core.rs`, behind `cfg(creusot)`. They
+  parse (pearlite-syn 0.16.0); they have never been type-checked.
+* The harness `verification/creusot`, with true and false controls.
+* Verus models in `verification/verus`, never executed. Verus is reported
+  alongside Creusot and is not a second independent witness.
+* The gate `scripts/proofs/gate.sh` and its self-test. It refuses to run
+  without an image named as `NAME@sha256:…`.
+
+== Pull requests
+
+Merged: 50, 53, 54, 55, 56, 57, 58, 79, and this note's own pull request once
+merged. None of this work is left only on a branch or in a container.
+
+== What blocks the first verifier run
+
+. No published prover image. `hyperpolymath/prover-images` has a
+  `rust-provers` Containerfile (Creusot 0.15.0, Verus 0.2026.11.29.f823b28)
+  at `4a16287`, not yet pushed to a registry, so there is no digest to pin.
+. Version drift. Dependency updates moved this harness to creusot-std 0.16.0
+  (pull request 76); the image installs Creusot 0.15.0. One of them has to
+  move, and creusot-std should then be held from automatic updates.
+. The home of the Agda theorem that UTF-16 code-unit order equals byte order
+  after the stated byte permutation (planned for `mathesis`) is not ruled.
+
+== Next steps, in order
+
+. P1: first Creusot and Verus run on the merged contracts, in the pinned
+  image, through `scripts/proofs/gate.sh`. Expect the contracts to need
+  repair: they have only been syntax-checked. Re-estimate after it.
+. P2: trusted boundary specifications (serde_json, ryu-js, `std::fs`/`std::io`).
+. P3: writer, validator and visitor proofs. P4: the UTF-16 ordering lemma
+  (Pearlite gates; the Agda theorem is non-blocking). P5: grammar. P6:
+  profiles, framing, CLI and gate.
+
+The earlier estimate of 24 to 48 sessions after an image exists is unmeasured.
+
+== Not present in this repository
+
+There is no `docs/status/ROADMAP.adoc`, no chora deed, no `CLAUDE.md` and no
+`docs/wikis/` BerryWiki tree here, so none was updated. `docs/wiki/` holds
+three pages; none makes a proof claim that this work changed. SonarCloud's
+analysis has failed on most pull requests; the cause was not investigated.
